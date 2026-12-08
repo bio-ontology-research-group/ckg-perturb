@@ -205,3 +205,217 @@ def load_replogle_gwps(
         D_eval_top=D_ev,
         ctrl_full=ctrl,
     )
+
+
+def load_nadig_outer_folds(
+    cell_line: str,
+    top_k: int = 1000,
+    allow_test: bool = False,
+) -> List[PerturbFold]:
+    """Confirmatory 5-fold outer test loader for Nadig HepG2 / Jurkat (GSE264667).
+
+    Requires allow_test=True. For each fold f in 0..4:
+      test = frozen contract fold f, train = remaining 4 folds.
+    Every perturbation gene appears in exactly one test fold.
+    """
+    if not allow_test:
+        raise ValueError("Confirmatory outer-fold test loader requires explicit allow_test=True!")
+    pdir = NADIG_DIR / cell_line
+    contract = json.loads((pdir / "contract.json").read_text())
+    z = np.load(pdir / "pseudobulk.npz", allow_pickle=True)
+    keys = set(z.files)
+    if "targets" in keys:
+        targets = [str(x) for x in z["targets"]]
+    elif "conditions" in keys:
+        targets = [str(x) for x in z["conditions"]]
+    else:
+        raise KeyError(f"Unexpected npz keys in {pdir}: {z.files}")
+    readouts = [str(x) for x in (z["gene_names"] if "gene_names" in keys else z["genes"])]
+    P = z["P"].astype(np.float64) if "P" in keys else z["means"].astype(np.float64)
+    ctrl_name = "non-targeting" if "non-targeting" in targets else "ctrl"
+    ctrl = z["ctrl"].astype(np.float64) if "ctrl" in keys else P[targets.index(ctrl_name)]
+    top_idx = np.argsort(-ctrl)[:top_k]
+
+    tpos = {t: i for i, t in enumerate(targets)}
+    if "target_folds" in contract:
+        tf = contract["target_folds"]
+        folds = [[g for g, fi in tf.items() if int(fi) == f and g in tpos] for f in range(5)]
+    elif "folds" in contract:
+        folds = [[g for g in fl if g in tpos] for fl in contract["folds"]]
+    else:
+        raise KeyError(f"Frozen contract missing target_folds/folds in {pdir}")
+
+    out: List[PerturbFold] = []
+    seen_test: set[str] = set()
+    for f in range(5):
+        eval_genes = sorted(folds[f])
+        train_genes = sorted(g for i in range(5) if i != f for g in folds[i])
+        assert not (set(train_genes) & set(eval_genes)), f"Nadig {cell_line} fold {f} overlap!"
+        assert not (seen_test & set(eval_genes)), f"Nadig {cell_line} duplicate test gene!"
+        seen_test |= set(eval_genes)
+        D_tr = np.stack([P[tpos[g]] - ctrl for g in train_genes])
+        D_ev = np.stack([P[tpos[g]] - ctrl for g in eval_genes])[:, top_idx]
+        out.append(
+            PerturbFold(
+                name=f"nadig_{cell_line}_outer_fold{f}_test",
+                train_genes=train_genes,
+                eval_genes=eval_genes,
+                readout_genes=readouts,
+                top_idx=top_idx,
+                D_train_full=D_tr,
+                D_train_top=D_tr[:, top_idx],
+                D_eval_top=D_ev,
+                ctrl_full=ctrl,
+            )
+        )
+    return out
+
+
+def _load_gwps_table(min_cells: int = 50, top_k: int = 1000, strong_only: bool = True):
+    import anndata as ad
+
+    a = ad.read_h5ad(PERT_DIR / "K562_gwps_raw_bulk_01.h5ad")
+    X = np.asarray(a.X, dtype=np.float64)
+    totals = np.maximum(X.sum(axis=1, keepdims=True), 1.0)
+    X_log = np.log1p(1e4 * X / totals)
+    obs_names = list(a.obs.index)
+    is_nt = np.array(["non-targeting" in s for s in obs_names])
+    ctrl = X_log[is_nt].mean(axis=0)
+    top_idx = np.argsort(-ctrl)[:top_k]
+    readouts = [str(g) for g in a.var["gene_name"].values]
+
+    keep = (~is_nt) & (a.obs["num_cells_filtered"].values >= min_cells)
+    if strong_only:
+        keep &= (a.obs["energy_test_p_value"].values < 0.01)
+
+    gene_rows: Dict[str, List[int]] = {}
+    for idx in np.where(keep)[0]:
+        parts = obs_names[idx].split("_")
+        sym = parts[1] if len(parts) >= 2 else obs_names[idx]
+        gene_rows.setdefault(sym, []).append(int(idx))
+
+    genes_all = sorted(gene_rows)
+    D_all = np.stack([X_log[gene_rows[g]].mean(axis=0) - ctrl for g in genes_all])
+    return genes_all, D_all, readouts, top_idx, ctrl
+
+
+def load_replogle_gwps_outer_folds(
+    min_cells: int = 50,
+    top_k: int = 1000,
+    strong_only: bool = True,
+    allow_test: bool = False,
+    seed: int = 20261208,
+) -> List[PerturbFold]:
+    """Confirmatory 5-fold outer test loader for Replogle K562 GWPS (strong perturbations)."""
+    if not allow_test:
+        raise ValueError("Confirmatory outer-fold test loader requires explicit allow_test=True!")
+    genes_all, D_all, readouts, top_idx, ctrl = _load_gwps_table(min_cells, top_k, strong_only)
+    g2i = {g: i for i, g in enumerate(genes_all)}
+    rng = np.random.default_rng(seed)
+    perm = rng.permutation(genes_all).tolist()
+    folds = [perm[i::5] for i in range(5)]
+
+    out: List[PerturbFold] = []
+    for f in range(5):
+        eval_genes = sorted(folds[f])
+        train_genes = sorted(g for i in range(5) if i != f for g in folds[i])
+        assert not (set(train_genes) & set(eval_genes))
+        tr_i = [g2i[g] for g in train_genes]
+        ev_i = [g2i[g] for g in eval_genes]
+        D_tr = D_all[tr_i]
+        D_ev = D_all[ev_i][:, top_idx]
+        out.append(
+            PerturbFold(
+                name=f"replogle_k562_gwps{'_strong' if strong_only else ''}_outer_fold{f}_test",
+                train_genes=train_genes,
+                eval_genes=eval_genes,
+                readout_genes=readouts,
+                top_idx=top_idx,
+                D_train_full=D_tr,
+                D_train_top=D_tr[:, top_idx],
+                D_eval_top=D_ev,
+                ctrl_full=ctrl,
+            )
+        )
+    return out
+
+
+def load_replogle_gwps_cpx_ood_folds(
+    ckg,
+    min_cells: int = 50,
+    top_k: int = 1000,
+    strong_only: bool = True,
+    allow_test: bool = False,
+    seed: int = 20261208,
+) -> List[PerturbFold]:
+    """Confirmatory 5-fold Complex-Portal connected-component OOD loader for K562 GWPS.
+
+    Partitions Complex Portal connected components atomically across 5 folds (balanced by
+    size) and asserts leaked_mates == 0 on EVERY outer fold!
+    """
+    if not allow_test:
+        raise ValueError("Confirmatory OOD outer-fold loader requires explicit allow_test=True!")
+    genes_all, D_all, readouts, top_idx, ctrl = _load_gwps_table(min_cells, top_k, strong_only)
+    g2i = {g: i for i, g in enumerate(genes_all)}
+    gset = set(genes_all)
+
+    parent = {g: g for g in genes_all}
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    for _cid, syms in ckg.complex_members.items():
+        present = sorted(g for g in syms if g in gset)
+        for x in present[1:]:
+            union(present[0], x)
+
+    comps: Dict[str, List[str]] = {}
+    for g in genes_all:
+        comps.setdefault(find(g), []).append(g)
+
+    # Sort components largest-first with deterministic tie-breaking, then greedy balanced bin-packing
+    rng = np.random.default_rng(seed)
+    comp_list = list(comps.values())
+    tie_order = rng.permutation(len(comp_list))
+    comp_list = [comp_list[i] for i in sorted(range(len(comp_list)), key=lambda idx: (-len(comp_list[idx]), int(tie_order[idx])))]
+    folds: List[List[str]] = [[] for _ in range(5)]
+    for comp in comp_list:
+        smallest = min(range(5), key=lambda f: len(folds[f]))
+        folds[smallest].extend(comp)
+
+    out: List[PerturbFold] = []
+    for f in range(5):
+        eval_genes = sorted(folds[f])
+        train_genes = sorted(g for i in range(5) if i != f for g in folds[i])
+        tr_set = set(train_genes)
+        ev_set = set(eval_genes)
+        assert not (tr_set & ev_set)
+        leaked = sum(
+            1 for g in ev_set
+            if any(ckg.complex_members[c] & tr_set for c in ckg.gene_complexes.get(g, ()))
+        )
+        assert leaked == 0, f"Complex-held-out OOD fold {f} leaked {leaked} complex mates!"
+        tr_i = [g2i[g] for g in train_genes]
+        ev_i = [g2i[g] for g in eval_genes]
+        D_tr = D_all[tr_i]
+        D_ev = D_all[ev_i][:, top_idx]
+        out.append(
+            PerturbFold(
+                name=f"replogle_k562_gwps_cpx_ood_outer_fold{f}_test",
+                train_genes=train_genes,
+                eval_genes=eval_genes,
+                readout_genes=readouts,
+                top_idx=top_idx,
+                D_train_full=D_tr,
+                D_train_top=D_tr[:, top_idx],
+                D_eval_top=D_ev,
+                ctrl_full=ctrl,
+            )
+        )
+    return out

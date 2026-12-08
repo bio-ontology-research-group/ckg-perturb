@@ -1,0 +1,193 @@
+{
+  "dataset": "replogle_rpe1_essential",
+  "mode": "krr",
+  "n_obs": 768,
+  "n_no_cpx": 474,
+  "elapsed_sec": 23.5,
+  "rows": [
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_MSigDB_GO",
+      "mean_all": {
+        "r_delta": 0.6715900716523889,
+        "r_sys": 0.37460384432651384,
+        "r_sys20": 0.491512326016266,
+        "l2": 5.2498416131198455,
+        "centroid_acc": 0.6344953492167101,
+        "retrieval": 0.5848903938207136,
+        "top20_mse": 0.24383685862964244
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6058337492160355,
+        "r_sys": 0.31190228123274166,
+        "r_sys20": 0.4073207699983791,
+        "l2": 5.32245937513283,
+        "centroid_acc": 0.5981811371473269,
+        "retrieval": 0.4939242709675997,
+        "top20_mse": 0.2614498840433944
+      }
+    },
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_MSigDB_GO_plus_CKG",
+      "mean_all": {
+        "r_delta": 0.687219022994307,
+        "r_sys": 0.4348706511701845,
+        "r_sys20": 0.5495994465186395,
+        "l2": 4.996409012116008,
+        "centroid_acc": 0.6958836488250654,
+        "retrieval": 0.6309290687554395,
+        "top20_mse": 0.21763552259644736
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6119646401021258,
+        "r_sys": 0.343268635413748,
+        "r_sys20": 0.44195683596466395,
+        "l2": 5.246110238227209,
+        "centroid_acc": 0.6171960207555276,
+        "retrieval": 0.5122120501041082,
+        "top20_mse": 0.25715467456185104
+      }
+    },
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_Knowledge_35",
+      "mean_all": {
+        "r_delta": 0.6722261571243907,
+        "r_sys": 0.4009997110706882,
+        "r_sys20": 0.527458389990698,
+        "l2": 5.149329695056585,
+        "centroid_acc": 0.667747769799826,
+        "retrieval": 0.6013483191906005,
+        "top20_mse": 0.23101980427920066
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6060718901748237,
+        "r_sys": 0.35393081406688626,
+        "r_sys20": 0.45859892880767056,
+        "l2": 5.196596159140565,
+        "centroid_acc": 0.6327791915920282,
+        "retrieval": 0.5121459496975906,
+        "top20_mse": 0.24906231502559945
+      }
+    },
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_Knowledge_35_plus_CKG",
+      "mean_all": {
+        "r_delta": 0.6913403665297005,
+        "r_sys": 0.4655583978380995,
+        "r_sys20": 0.5801756188596104,
+        "l2": 4.918660774472848,
+        "centroid_acc": 0.7021458877284594,
+        "retrieval": 0.6291544277632725,
+        "top20_mse": 0.21422542497774708
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6173791683387037,
+        "r_sys": 0.38670045868173125,
+        "r_sys20": 0.48212570710161884,
+        "l2": 5.132805943023005,
+        "centroid_acc": 0.6290445186237895,
+        "retrieval": 0.5142556543389408,
+        "top20_mse": 0.2503782008996146
+      }
+    },
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_Knowledge_35_plus_CKG_selfDO",
+      "mean_all": {
+        "r_delta": 0.6933979343753508,
+        "r_sys": 0.47038444369898985,
+        "r_sys20": 0.5981910502435117,
+        "l2": 4.905506912225403,
+        "centroid_acc": 0.7051988141862489,
+        "retrieval": 0.6326017188859878,
+        "top20_mse": 0.2077996513732782
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6202273935344572,
+        "r_sys": 0.3932840269379575,
+        "r_sys20": 0.507614064441782,
+        "l2": 5.119749780218633,
+        "centroid_acc": 0.6327736832248185,
+        "retrieval": 0.5189157329984245,
+        "top20_mse": 0.24347908801678403
+      }
+    },
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_Full_40",
+      "mean_all": {
+        "r_delta": 0.6810971422876478,
+        "r_sys": 0.46687408433176997,
+        "r_sys20": 0.5895419948358288,
+        "l2": 4.943431862195846,
+        "centroid_acc": 0.7082585400348128,
+        "retrieval": 0.6182040089208006,
+        "top20_mse": 0.2160648282319644
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6148340155332442,
+        "r_sys": 0.4186417446507813,
+        "r_sys20": 0.52918032212532,
+        "l2": 4.9994135921969765,
+        "centroid_acc": 0.6706437077921363,
+        "retrieval": 0.5272664176884688,
+        "top20_mse": 0.2351496946751321
+      }
+    },
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_Full_40_plus_CKG",
+      "mean_all": {
+        "r_delta": 0.6895132856362484,
+        "r_sys": 0.48056921242523676,
+        "r_sys20": 0.6050260003644466,
+        "l2": 4.829016410690348,
+        "centroid_acc": 0.7507921290252394,
+        "retrieval": 0.6632907691470845,
+        "top20_mse": 0.19629694824032162
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6160534345589417,
+        "r_sys": 0.3994020013555364,
+        "r_sys20": 0.5120152000698279,
+        "l2": 5.046240176354358,
+        "centroid_acc": 0.6775401835387955,
+        "retrieval": 0.5506769783300833,
+        "top20_mse": 0.23387064934176593
+      }
+    },
+    {
+      "dataset": "replogle_rpe1_essential",
+      "model": "PRESAGE_KRR",
+      "variant": "PRESAGE_Full_40_plus_CKG_selfDO",
+      "mean_all": {
+        "r_delta": 0.6917409531011028,
+        "r_sys": 0.4848798570740384,
+        "r_sys20": 0.6229172128719691,
+        "l2": 4.815478006370536,
+        "centroid_acc": 0.7534506908181027,
+        "retrieval": 0.667910955178416,
+        "top20_mse": 0.18977261023689895
+      },
+      "mean_no_cpx": {
+        "r_delta": 0.6191523442362578,
+        "r_sys": 0.40524233924405945,
+        "r_sys20": 0.5369958571860733,
+        "l2": 5.032790644812032,
+        "centroid_acc": 0.680883762435139,
+        "retrieval": 0.5572043934736866,
+        "top20_mse": 0.22681653401584237
+      }
+    }
+  ]
+}

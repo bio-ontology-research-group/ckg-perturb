@@ -1,0 +1,656 @@
+{
+  "stats": {
+    "n_nodes": 82965,
+    "n_isa_go": 60098,
+    "n_isa_ext": 48682,
+    "n_part_of": 11697,
+    "n_occurs_in": 393,
+    "n_go_reg_edges": 5297,
+    "n_ldef_restrictions": 23199,
+    "n_goplus_bridges": 2325,
+    "n_goplus_ext_ldef": 9818,
+    "n_go_participants": 21303,
+    "n_chebi_roles": 10483,
+    "n_gaf_kept": 796946,
+    "n_gaf_date_skipped": 0,
+    "n_complexes": 2229,
+    "n_omnipath_signed": 71116
+  },
+  "toy_genes": {
+    "RPL5": {
+      "n_complexes": 3,
+      "n_direct_go": 33,
+      "n_er_down": 48,
+      "n_er_up": 3,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 25,
+      "sample_er_up": [
+        [
+          "GO:0006511",
+          "ubiquitin-dependent protein catabolic process"
+        ],
+        [
+          "GO:0007520",
+          "myoblast fusion"
+        ],
+        [
+          "GO:0014902",
+          "myotube differentiation"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0005576",
+          "extracellular region"
+        ],
+        [
+          "GO:0005615",
+          "extracellular space"
+        ],
+        [
+          "GO:0005634",
+          "nucleus"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:33697",
+          "ribonucleic acid"
+        ]
+      ]
+    },
+    "RPL11": {
+      "n_complexes": 3,
+      "n_direct_go": 30,
+      "n_er_down": 46,
+      "n_er_up": 4,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 22,
+      "sample_er_up": [
+        [
+          "GO:0006511",
+          "ubiquitin-dependent protein catabolic process"
+        ],
+        [
+          "GO:0007520",
+          "myoblast fusion"
+        ],
+        [
+          "GO:0014902",
+          "myotube differentiation"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0005576",
+          "extracellular region"
+        ],
+        [
+          "GO:0005615",
+          "extracellular space"
+        ],
+        [
+          "GO:0005634",
+          "nucleus"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:33697",
+          "ribonucleic acid"
+        ]
+      ]
+    },
+    "BOP1": {
+      "n_complexes": 1,
+      "n_direct_go": 21,
+      "n_er_down": 27,
+      "n_er_up": 0,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 16,
+      "sample_er_up": [],
+      "sample_goplus_bridges": [
+        [
+          "GO:0005634",
+          "nucleus"
+        ],
+        [
+          "GO:0005654",
+          "nucleoplasm"
+        ],
+        [
+          "GO:0005694",
+          "chromosome"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:33697",
+          "ribonucleic acid"
+        ]
+      ]
+    },
+    "LSG1": {
+      "n_complexes": 0,
+      "n_direct_go": 11,
+      "n_er_down": 19,
+      "n_er_up": 0,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 19,
+      "sample_er_up": [],
+      "sample_goplus_bridges": [
+        [
+          "GO:0003924",
+          "GTPase activity"
+        ],
+        [
+          "GO:0005634",
+          "nucleus"
+        ],
+        [
+          "GO:0005635",
+          "nuclear envelope"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:37565",
+          "GTP(4-)"
+        ]
+      ]
+    },
+    "NMD3": {
+      "n_complexes": 0,
+      "n_direct_go": 11,
+      "n_er_down": 17,
+      "n_er_up": 0,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 16,
+      "sample_er_up": [],
+      "sample_goplus_bridges": [
+        [
+          "GO:0005634",
+          "nucleus"
+        ],
+        [
+          "GO:0005635",
+          "nuclear envelope"
+        ],
+        [
+          "GO:0005654",
+          "nucleoplasm"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:33697",
+          "ribonucleic acid"
+        ]
+      ]
+    },
+    "PSMA1": {
+      "n_complexes": 14,
+      "n_direct_go": 41,
+      "n_er_down": 71,
+      "n_er_up": 3,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 29,
+      "sample_er_up": [
+        [
+          "GO:0002437",
+          "inflammatory response to antigenic stimulus"
+        ],
+        [
+          "GO:0045066",
+          "regulatory T cell differentiation"
+        ],
+        [
+          "PR:000000001",
+          "protein"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0000502",
+          "proteasome complex"
+        ],
+        [
+          "GO:0003341",
+          "cilium movement"
+        ],
+        [
+          "GO:0003824",
+          "catalytic activity"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:16412",
+          "lipopolysaccharide"
+        ]
+      ]
+    },
+    "PSMB1": {
+      "n_complexes": 14,
+      "n_direct_go": 40,
+      "n_er_down": 73,
+      "n_er_up": 2,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 30,
+      "sample_er_up": [
+        [
+          "GO:0045066",
+          "regulatory T cell differentiation"
+        ],
+        [
+          "PR:000000001",
+          "protein"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0000502",
+          "proteasome complex"
+        ],
+        [
+          "GO:0003341",
+          "cilium movement"
+        ],
+        [
+          "GO:0003824",
+          "catalytic activity"
+        ]
+      ],
+      "sample_chebi": []
+    },
+    "MTOR": {
+      "n_complexes": 2,
+      "n_direct_go": 107,
+      "n_er_down": 149,
+      "n_er_up": 6,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 44,
+      "sample_er_up": [
+        [
+          "GO:0006914",
+          "autophagy"
+        ],
+        [
+          "GO:0006915",
+          "apoptotic process"
+        ],
+        [
+          "GO:0007040",
+          "lysosome organization"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0000139",
+          "Golgi membrane"
+        ],
+        [
+          "GO:0000323",
+          "lytic vacuole"
+        ],
+        [
+          "GO:0003824",
+          "catalytic activity"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:35238",
+          "amino-acid zwitterion"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:57427",
+          "L-leucine zwitterion"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:58130",
+          "myo-inositol hexakisphosphate(12-)"
+        ]
+      ]
+    },
+    "RPTOR": {
+      "n_complexes": 1,
+      "n_direct_go": 47,
+      "n_er_down": 68,
+      "n_er_up": 1,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 22,
+      "sample_er_up": [
+        [
+          "GO:0006914",
+          "autophagy"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0000323",
+          "lytic vacuole"
+        ],
+        [
+          "GO:0004672",
+          "protein kinase activity"
+        ],
+        [
+          "GO:0004674",
+          "protein serine/threonine kinase activity"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:35238",
+          "amino-acid zwitterion"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:4167",
+          "D-glucopyranose"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:57427",
+          "L-leucine zwitterion"
+        ]
+      ]
+    },
+    "TSC1": {
+      "n_complexes": 1,
+      "n_direct_go": 36,
+      "n_er_down": 46,
+      "n_er_up": 5,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 30,
+      "sample_er_up": [
+        [
+          "GO:0008283",
+          "cell population proliferation"
+        ],
+        [
+          "GO:0016236",
+          "macroautophagy"
+        ],
+        [
+          "GO:0031929",
+          "TOR signaling"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0000323",
+          "lytic vacuole"
+        ],
+        [
+          "GO:0005634",
+          "nucleus"
+        ],
+        [
+          "GO:0005737",
+          "cytoplasm"
+        ]
+      ],
+      "sample_chebi": []
+    },
+    "TSC2": {
+      "n_complexes": 1,
+      "n_direct_go": 38,
+      "n_er_down": 52,
+      "n_er_up": 5,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 28,
+      "sample_er_up": [
+        [
+          "GO:0000423",
+          "mitophagy"
+        ],
+        [
+          "GO:0008283",
+          "cell population proliferation"
+        ],
+        [
+          "GO:0031929",
+          "TOR signaling"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0000323",
+          "lytic vacuole"
+        ],
+        [
+          "GO:0005096",
+          "GTPase activator activity"
+        ],
+        [
+          "GO:0005576",
+          "extracellular region"
+        ]
+      ],
+      "sample_chebi": []
+    },
+    "GART": {
+      "n_complexes": 0,
+      "n_direct_go": 19,
+      "n_er_down": 38,
+      "n_er_up": 0,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 7,
+      "sample_er_up": [],
+      "sample_goplus_bridges": [
+        [
+          "GO:0003824",
+          "catalytic activity"
+        ],
+        [
+          "GO:0005576",
+          "extracellular region"
+        ],
+        [
+          "GO:0005615",
+          "extracellular space"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004008",
+          "CHEBI:16708",
+          "adenine"
+        ],
+        [
+          "RO_0004008",
+          "CHEBI:26386",
+          "purine nucleobase"
+        ],
+        [
+          "RO_0004008",
+          "CHEBI:26395",
+          "purine nucleotide"
+        ]
+      ]
+    },
+    "PFAS": {
+      "n_complexes": 0,
+      "n_direct_go": 12,
+      "n_er_down": 19,
+      "n_er_up": 0,
+      "n_abstained_conflicts": 0,
+      "n_goplus_bridges": 6,
+      "sample_er_up": [],
+      "sample_goplus_bridges": [
+        [
+          "GO:0005576",
+          "extracellular region"
+        ],
+        [
+          "GO:0005615",
+          "extracellular space"
+        ],
+        [
+          "GO:0005737",
+          "cytoplasm"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004007",
+          "CHEBI:32678",
+          "glutaminate"
+        ],
+        [
+          "RO_0004008",
+          "CHEBI:26395",
+          "purine nucleotide"
+        ],
+        [
+          "RO_0004008",
+          "CHEBI:26397",
+          "purine ribonucleoside monophosphate"
+        ]
+      ]
+    },
+    "TP53": {
+      "n_complexes": 3,
+      "n_direct_go": 126,
+      "n_er_down": 152,
+      "n_er_up": 8,
+      "n_abstained_conflicts": 2,
+      "n_goplus_bridges": 28,
+      "sample_er_up": [
+        [
+          "GO:0004386",
+          "helicase activity"
+        ],
+        [
+          "GO:0006098",
+          "pentose-phosphate shunt"
+        ],
+        [
+          "GO:0006259",
+          "DNA metabolic process"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0000785",
+          "chromatin"
+        ],
+        [
+          "GO:0001217",
+          "DNA-binding transcription repressor activity"
+        ],
+        [
+          "GO:0003697",
+          "single-stranded DNA binding"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:16991",
+          "deoxyribonucleic acid"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:23378",
+          "copper cation"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:27666",
+          "actinomycin D"
+        ]
+      ]
+    },
+    "MDM2": {
+      "n_complexes": 2,
+      "n_direct_go": 88,
+      "n_er_down": 106,
+      "n_er_up": 11,
+      "n_abstained_conflicts": 1,
+      "n_goplus_bridges": 27,
+      "sample_er_up": [
+        [
+          "GO:0006351",
+          "DNA-templated transcription"
+        ],
+        [
+          "GO:0006366",
+          "transcription by RNA polymerase II"
+        ],
+        [
+          "GO:0016485",
+          "protein processing"
+        ]
+      ],
+      "sample_goplus_bridges": [
+        [
+          "GO:0003824",
+          "catalytic activity"
+        ],
+        [
+          "GO:0005575",
+          "cellular_component"
+        ],
+        [
+          "GO:0005634",
+          "nucleus"
+        ]
+      ],
+      "sample_chebi": [
+        [
+          "RO_0004009",
+          "CHEBI:16240",
+          "hydrogen peroxide"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:16842",
+          "formaldehyde"
+        ],
+        [
+          "RO_0004009",
+          "CHEBI:18385",
+          "thiamine(1+)"
+        ]
+      ]
+    }
+  },
+  "checks": {
+    "torc1_polarity": {
+      "RPTOR": -1,
+      "TSC2": 1
+    },
+    "l_leucine_not_misclassified": true,
+    "bop1_goplus_bridge_to_lsu": {
+      "go_obo": null,
+      "go_plus": -1
+    },
+    "nmd3_goplus_bridge_to_lsu": {
+      "go_obo": null,
+      "go_plus": -1
+    },
+    "lsg1_goplus_bridge_to_rsub": {
+      "go_obo": null,
+      "go_plus": -1
+    },
+    "planted1_corrupted_signs_caught": true,
+    "planted2_conflict_abstention_caught": true,
+    "planted3_complex_agreement_true": 0.48473583450263735,
+    "planted3_complex_agreement_shuffled": 0.0074839040660105135,
+    "planted3_caught": true,
+    "planted4_goplus_bridge_ablation_caught": true
+  }
+}

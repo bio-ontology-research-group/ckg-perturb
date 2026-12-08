@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+results/orix/*_gpu.csv
+results/**/*.npz

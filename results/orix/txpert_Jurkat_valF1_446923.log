@@ -1,0 +1,8 @@
+
+=== TxPert Benchmark on Jurkat_valF1 (device=cuda, seeds=[0, 1, 2]) ===
+  [Jurkat_valF1   ] TxPert_GO_untyped            | r_d=0.2425±0.1021 r_sys=0.1162±0.0803 r_s20=0.1738 cent=0.5207 retr=0.5395 L2=4.252 | noCPX r_sys=0.0926 (ens r_sys=0.0864)
+  [Jurkat_valF1   ] TxPert_CKG_only              | r_d=0.3148±0.0082 r_sys=0.1752±0.0180 r_s20=0.2641 cent=0.5351 retr=0.5487 L2=3.700 | noCPX r_sys=0.1508 (ens r_sys=0.2029)
+  [Jurkat_valF1   ] TxPert_CKG_only_selfDO       | r_d=0.3352±0.0077 r_sys=0.2086±0.0170 r_s20=0.3305 cent=0.5509 retr=0.5925 L2=3.666 | noCPX r_sys=0.1787 (ens r_sys=0.2337)
+  [Jurkat_valF1   ] TxPert_Shuffled_CKG          | r_d=0.2820±0.0004 r_sys=-0.0108±0.0128 r_s20=-0.0242 cent=0.5001 retr=0.5004 L2=3.831 | noCPX r_sys=-0.0204 (ens r_sys=-0.0163)
+  [Jurkat_valF1   ] TxPert_STRING_only           | r_d=0.3185±0.0027 r_sys=0.1802±0.0145 r_s20=0.2660 cent=0.5349 retr=0.5538 L2=3.701 | noCPX r_sys=0.1578 (ens r_sys=0.1968)
+  [Jurkat_valF1   ] TxPert_MG_STRING_untypedGO   | r_d=0.3232±0.0047 r_sys=0.1967±0.0112 r_s20=0.2866 cent=0.5402 retr=0.5633 L2=3.693 | noCPX r_sys=0.1637 (ens r_sys=0.2258)

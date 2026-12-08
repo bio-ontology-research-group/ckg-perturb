@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Tuple
 import numpy as np
+from scipy.linalg import cho_factor, cho_solve
 from .metrics import pearson_rows
 
 
@@ -330,3 +331,166 @@ def curveball_shuffle_features(
             sets[a] = common | {pool[i] for i in perm[:len(onlyA)]}
             sets[b] = common | {pool[i] for i in perm[len(onlyA):]}
     return {g: {f: v for f, v in s} for g, s in zip(rows, sets)}
+
+
+def combine_kernels(
+    Ks: Dict[str, np.ndarray],
+    weights: Dict[str, float],
+    cos_norm: bool = False,
+) -> np.ndarray:
+    """Scale-normalized multi-kernel combination K_comb = (sum_b w_b K_b) / sum(w)."""
+    K = None
+    sw = 0.0
+    for b, v in weights.items():
+        if v > 0 and b in Ks:
+            K = (v * Ks[b]) if K is None else (K + v * Ks[b])
+            sw += v
+    if K is None or sw <= 0:
+        first = next(iter(Ks.values()))
+        return np.zeros_like(first)
+    if cos_norm:
+        d = np.sqrt(np.maximum(np.diag(K), 0.0))
+        denom = d[:, None] * d[None, :]
+        return np.where(denom > 1e-12, K / np.maximum(denom, 1e-12), 0.0)
+    return K / sw
+
+
+def combine_inner_fold(
+    fk: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    weights: Dict[str, float],
+    cos_norm: bool = False,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Combine precomputed inner-CV fold kernels fk[b] = (K_tr, K_va, diag_tr, diag_va)."""
+    K_tr = K_va = d_tr = d_va = None
+    sw = 0.0
+    for b, v in weights.items():
+        if v > 0 and b in fk:
+            kt, kv, dt, dv = fk[b]
+            if K_tr is None:
+                K_tr = v * kt
+                K_va = v * kv
+                d_tr = v * dt
+                d_va = v * dv
+            else:
+                K_tr = K_tr + v * kt
+                K_va = K_va + v * kv
+                d_tr = d_tr + v * dt
+                d_va = d_va + v * dv
+            sw += v
+    if cos_norm:
+        st = np.sqrt(np.maximum(d_tr, 0.0))
+        sv = np.sqrt(np.maximum(d_va, 0.0))
+        den_tr = st[:, None] * st[None, :]
+        den_va = sv[:, None] * st[None, :]
+        K_tr = np.where(den_tr > 1e-12, K_tr / np.maximum(den_tr, 1e-12), 0.0)
+        K_va = np.where(den_va > 1e-12, K_va / np.maximum(den_va, 1e-12), 0.0)
+        return K_tr, K_va
+    return K_tr / sw, K_va / sw
+
+
+def select_single_alpha_mse(
+    inner_splits: List[Tuple[np.ndarray, np.ndarray]],
+    fold_Ks: List[Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]],
+    Y_train: np.ndarray,
+    block_name: str,
+    alphas_full: Tuple[float, ...] = (0.1, 0.3, 0.6, 1.0, 2.0, 3.0, 6.0, 10.0),
+) -> float:
+    """Select KRR regularization alpha on full 1000-gene inner-CV MSE for a single kernel block."""
+    w_sel = {block_name: 1.0}
+    preds_f = {a: np.zeros_like(Y_train) for a in alphas_full}
+    for (itr, iva), fk in zip(inner_splits, fold_Ks):
+        Ktr, Kva = combine_inner_fold(fk, w_sel, cos_norm=False)
+        Ktr_s = Ktr + 1e4
+        Kva_s = Kva + 1e4
+        diag = np.arange(len(itr))
+        for a in alphas_full:
+            Ka = Ktr_s.copy()
+            Ka[diag, diag] += a
+            c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
+            preds_f[a][iva] = Kva_s @ cho_solve((c, low), Y_train[itr], check_finite=False)
+    return float(min(alphas_full, key=lambda a: float(np.mean((preds_f[a] - Y_train) ** 2))))
+
+
+def optimize_mkl_mse(
+    inner_splits: List[Tuple[np.ndarray, np.ndarray]],
+    fold_Ks: List[Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]],
+    Y_train: np.ndarray,
+    block_order: List[str],
+    cos_norm: bool = False,
+    alphas_search: Tuple[float, ...] = (0.3, 1.0, 3.0, 10.0),
+    alphas_full: Tuple[float, ...] = (0.1, 0.3, 0.6, 1.0, 2.0, 3.0, 6.0, 10.0),
+    grid: Tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0),
+    passes: int = 2,
+) -> Tuple[Dict[str, float], float]:
+    """Frozen CKG-Pert v1.0 MKL solver (CONFIRMATORY_CONTRACT.json v1.0.0):
+    Scale-normalized coordinate search over block weights minimizing inner-CV MSE in
+    SVD-64 subspace, followed by exact full-1000-gene MSE selection of KRR alpha.
+    """
+    mu_y = Y_train.mean(axis=0, keepdims=True)
+    Yc = Y_train - mu_y
+    _, S, Vt = np.linalg.svd(Yc, full_matrices=False)
+    k = min(64, len(S))
+    Z_train = Yc @ Vt[:k].T
+
+    def eval_w_mse(wdict: Dict[str, float]) -> Tuple[float, float]:
+        if sum(v for v in wdict.values() if v > 0) <= 0:
+            return -1e18, 1.0
+        preds_a = {a: np.zeros_like(Z_train) for a in alphas_search}
+        for (itr, iva), fk in zip(inner_splits, fold_Ks):
+            K_tr, K_va = combine_inner_fold(fk, wdict, cos_norm)
+            n_tr = len(itr)
+            K_tr_s = K_tr + 1e4
+            K_va_s = K_va + 1e4
+            Z_itr = Z_train[itr]
+            diag = np.arange(n_tr)
+            for a in alphas_search:
+                Ka = K_tr_s.copy()
+                Ka[diag, diag] += a
+                c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
+                preds_a[a][iva] = K_va_s @ cho_solve((c, low), Z_itr, check_finite=False)
+        best_sc, best_a = -1e18, 1.0
+        for a in alphas_search:
+            sc = -float(np.mean((preds_a[a] - Z_train) ** 2))
+            if sc > best_sc:
+                best_sc, best_a = sc, float(a)
+        return best_sc, best_a
+
+    weights = {b: (1.0 if b in ("complex", "direct_go", "goplus_enriched_dir") else 0.0) for b in block_order}
+    if sum(weights.values()) == 0:
+        weights[block_order[0]] = 1.0
+    best_sc, _ = eval_w_mse(weights)
+    for _pass in range(passes):
+        improved = False
+        for b in block_order:
+            cur = weights[b]
+            best_v = cur
+            for v in grid:
+                if v == cur:
+                    continue
+                cand = dict(weights)
+                cand[b] = v
+                if sum(cand.values()) <= 0:
+                    continue
+                sc, _ = eval_w_mse(cand)
+                if sc > best_sc + 1e-6:
+                    best_sc, best_v = sc, v
+                    improved = True
+            weights[b] = best_v
+        if not improved:
+            break
+
+    preds_full = {a: np.zeros_like(Y_train) for a in alphas_full}
+    for (itr, iva), fk in zip(inner_splits, fold_Ks):
+        K_tr, K_va = combine_inner_fold(fk, weights, cos_norm)
+        n_tr = len(itr)
+        K_tr_s = K_tr + 1e4
+        K_va_s = K_va + 1e4
+        Y_itr = Y_train[itr]
+        diag = np.arange(n_tr)
+        for a in alphas_full:
+            Ka = K_tr_s.copy()
+            Ka[diag, diag] += a
+            c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
+            preds_full[a][iva] = K_va_s @ cho_solve((c, low), Y_itr, check_finite=False)
+    best_a = min(alphas_full, key=lambda a: float(np.mean((preds_full[a] - Y_train) ** 2)))
+    return weights, float(best_a)

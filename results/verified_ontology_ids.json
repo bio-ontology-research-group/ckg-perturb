@@ -1,0 +1,795 @@
+{
+  "go_plus_2025": {
+    "file": "/home/leechuck/Documents/papers/causal-knowledge-graphs/data/go/go-plus-2025-10-10-elk.json",
+    "gaf_cutoff": null,
+    "ckg_stats": {
+      "n_nodes": 82965,
+      "n_isa_go": 60098,
+      "n_isa_ext": 48682,
+      "n_part_of": 11697,
+      "n_occurs_in": 393,
+      "n_go_reg_edges": 5297,
+      "n_ldef_restrictions": 23199,
+      "n_goplus_bridges": 2325,
+      "n_goplus_ext_ldef": 9818,
+      "n_go_participants": 21303,
+      "n_chebi_roles": 10483,
+      "n_gaf_kept": 796946,
+      "n_gaf_date_skipped": 0,
+      "n_complexes": 2229,
+      "n_omnipath_signed": 71116
+    },
+    "n_go_ldef_axioms": 21280,
+    "top_ldef_go_bridge_rels": [
+      [
+        "RO:0002211",
+        3038
+      ],
+      [
+        "RO:0002213",
+        2666
+      ],
+      [
+        "RO:0002212",
+        2645
+      ],
+      [
+        "BFO:0000050",
+        1473
+      ],
+      [
+        "RO:0002339",
+        512
+      ],
+      [
+        "RO:0002215",
+        334
+      ],
+      [
+        "RO:0002588",
+        323
+      ],
+      [
+        "RO:0002338",
+        295
+      ],
+      [
+        "RO:0002342",
+        250
+      ],
+      [
+        "BFO:0000066",
+        248
+      ],
+      [
+        "RO:0004009",
+        246
+      ],
+      [
+        "RO:0002592",
+        196
+      ],
+      [
+        "BFO:0000051",
+        129
+      ],
+      [
+        "RO:0002007",
+        111
+      ],
+      [
+        "RO:0002630",
+        74
+      ]
+    ],
+    "ext_ldef_namespaces": [
+      [
+        "CHEBI",
+        6496
+      ],
+      [
+        "UBERON",
+        1324
+      ],
+      [
+        "CL",
+        1068
+      ],
+      [
+        "PR",
+        359
+      ],
+      [
+        "PO",
+        180
+      ],
+      [
+        "GOCHE",
+        151
+      ],
+      [
+        "OBA",
+        106
+      ],
+      [
+        "SO",
+        84
+      ],
+      [
+        "FAO",
+        20
+      ],
+      [
+        "NCBITaxon",
+        16
+      ]
+    ],
+    "verified_ids": {
+      "BFO:0000050": "part of",
+      "BFO:0000051": "has part",
+      "BFO:0000066": "occurs in",
+      "RO:0000057": "has participant",
+      "RO:0000087": "has role",
+      "RO:0002211": "regulates",
+      "RO:0002212": "negatively regulates",
+      "RO:0002213": "positively regulates",
+      "RO:0002629": "directly positively regulates",
+      "RO:0002630": "directly negatively regulates",
+      "RO:0002215": "capable of",
+      "RO:0002216": "capable of part of",
+      "RO:0002588": "results in assembly of",
+      "RO:0002590": "results in disassembly of",
+      "RO:0002592": "results in organization of",
+      "RO:0004008": "has primary output",
+      "RO:0004009": "has primary input",
+      "GO:0015934": "large ribosomal subunit",
+      "GO:0044391": "ribosomal subunit",
+      "GO:0042254": "ribosome biogenesis",
+      "GO:0042273": "ribosomal large subunit biogenesis",
+      "GO:0000027": "ribosomal large subunit assembly",
+      "GO:0038202": "TORC1 signaling",
+      "GO:0000502": "proteasome complex",
+      "GO:0005840": "ribosome",
+      "GO:0022625": "cytosolic large ribosomal subunit",
+      "CHEBI:33697": "ribonucleic acid",
+      "CHEBI:37565": "GTP(4-)",
+      "CHEBI:57427": "L-leucine zwitterion"
+    },
+    "examples": {
+      "BOP1": {
+        "n_complexes": 1,
+        "n_direct_go": 21,
+        "bridges": [
+          {
+            "from_go": "GO:0000027",
+            "from_lbl": "ribosomal large subunit assembly",
+            "rel": "RO:0002588",
+            "rel_lbl": "results in assembly of",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0043021",
+            "from_lbl": "ribonucleoprotein complex binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:1990904",
+            "to_lbl": "ribonucleoprotein complex"
+          }
+        ]
+      },
+      "NMD3": {
+        "n_complexes": 0,
+        "n_direct_go": 11,
+        "bridges": [
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          },
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0043023",
+            "from_lbl": "ribosomal large subunit binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          }
+        ]
+      },
+      "LSG1": {
+        "n_complexes": 0,
+        "n_direct_go": 11,
+        "bridges": [
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          },
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0044391",
+            "to_lbl": "ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0051168",
+            "from_lbl": "nuclear export",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0051168",
+            "from_lbl": "nuclear export",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0051168",
+            "from_lbl": "nuclear export",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          }
+        ]
+      },
+      "RPL5": {
+        "n_complexes": 3,
+        "n_direct_go": 33,
+        "bridges": [
+          {
+            "from_go": "GO:0000027",
+            "from_lbl": "ribosomal large subunit assembly",
+            "rel": "RO:0002588",
+            "rel_lbl": "results in assembly of",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          }
+        ]
+      },
+      "RPL11": {
+        "n_complexes": 3,
+        "n_direct_go": 30,
+        "bridges": [
+          {
+            "from_go": "GO:0000027",
+            "from_lbl": "ribosomal large subunit assembly",
+            "rel": "RO:0002588",
+            "rel_lbl": "results in assembly of",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0034504",
+            "from_lbl": "protein localization to nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005634",
+            "to_lbl": "nucleus"
+          }
+        ]
+      },
+      "PSMA1": {
+        "n_complexes": 14,
+        "n_direct_go": 41,
+        "bridges": []
+      },
+      "MTOR": {
+        "n_complexes": 2,
+        "n_direct_go": 107,
+        "bridges": [
+          {
+            "from_go": "GO:0007010",
+            "from_lbl": "cytoskeleton organization",
+            "rel": "RO:0002592",
+            "rel_lbl": "results in organization of",
+            "to_go": "GO:0005856",
+            "to_lbl": "cytoskeleton"
+          },
+          {
+            "from_go": "GO:0043022",
+            "from_lbl": "ribosome binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0005840",
+            "to_lbl": "ribosome"
+          },
+          {
+            "from_go": "GO:0044877",
+            "from_lbl": "protein-containing complex binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0032991",
+            "to_lbl": "protein-containing complex"
+          }
+        ]
+      },
+      "RPTOR": {
+        "n_complexes": 1,
+        "n_direct_go": 47,
+        "bridges": [
+          {
+            "from_go": "GO:0044877",
+            "from_lbl": "protein-containing complex binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0032991",
+            "to_lbl": "protein-containing complex"
+          }
+        ]
+      },
+      "TSC2": {
+        "n_complexes": 1,
+        "n_direct_go": 38,
+        "bridges": [
+          {
+            "from_go": "GO:0006606",
+            "from_lbl": "protein import into nucleus",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0006606",
+            "from_lbl": "protein import into nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0006606",
+            "from_lbl": "protein import into nucleus",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          }
+        ]
+      },
+      "GART": {
+        "n_complexes": 0,
+        "n_direct_go": 19,
+        "bridges": []
+      }
+    }
+  },
+  "go_plus_2023": {
+    "file": "/home/leechuck/Documents/papers/causal-knowledge-graphs/data/go/go-plus-2023-11-15-elk.json",
+    "gaf_cutoff": "20231231",
+    "ckg_stats": {
+      "n_nodes": 82948,
+      "n_isa_go": 68219,
+      "n_isa_ext": 48476,
+      "n_part_of": 10518,
+      "n_occurs_in": 405,
+      "n_go_reg_edges": 5859,
+      "n_ldef_restrictions": 24971,
+      "n_goplus_bridges": 2496,
+      "n_goplus_ext_ldef": 10444,
+      "n_go_participants": 21072,
+      "n_chebi_roles": 10889,
+      "n_gaf_kept": 311893,
+      "n_gaf_date_skipped": 485053,
+      "n_complexes": 2229,
+      "n_omnipath_signed": 71116
+    },
+    "n_go_ldef_axioms": 22833,
+    "top_ldef_go_bridge_rels": [
+      [
+        "RO:0002211",
+        3395
+      ],
+      [
+        "RO:0002213",
+        2942
+      ],
+      [
+        "RO:0002212",
+        2940
+      ],
+      [
+        "BFO:0000050",
+        1625
+      ],
+      [
+        "RO:0002339",
+        510
+      ],
+      [
+        "RO:0002342",
+        421
+      ],
+      [
+        "RO:0002215",
+        332
+      ],
+      [
+        "RO:0002588",
+        324
+      ],
+      [
+        "RO:0002338",
+        289
+      ],
+      [
+        "BFO:0000066",
+        258
+      ],
+      [
+        "RO:0004009",
+        253
+      ],
+      [
+        "RO:0002592",
+        194
+      ],
+      [
+        "BFO:0000051",
+        146
+      ],
+      [
+        "RO:0002007",
+        110
+      ],
+      [
+        "RO:0002590",
+        71
+      ]
+    ],
+    "ext_ldef_namespaces": [
+      [
+        "CHEBI",
+        7108
+      ],
+      [
+        "UBERON",
+        1323
+      ],
+      [
+        "CL",
+        1069
+      ],
+      [
+        "PR",
+        359
+      ],
+      [
+        "PO",
+        182
+      ],
+      [
+        "GOCHE",
+        156
+      ],
+      [
+        "OBA",
+        105
+      ],
+      [
+        "SO",
+        89
+      ],
+      [
+        "FAO",
+        20
+      ],
+      [
+        "NCBITaxon",
+        16
+      ]
+    ],
+    "verified_ids": {
+      "BFO:0000050": "part_of",
+      "BFO:0000051": "has_part",
+      "BFO:0000066": "occurs in",
+      "RO:0000057": "has_participant",
+      "RO:0000087": "has role",
+      "RO:0002211": "regulates",
+      "RO:0002212": "negatively regulates",
+      "RO:0002213": "positively regulates",
+      "RO:0002629": "directly positively regulates",
+      "RO:0002630": "directly negatively regulates",
+      "RO:0002215": "capable_of",
+      "RO:0002216": "capable of part of",
+      "RO:0002588": "results in assembly of",
+      "RO:0002590": "results in disassembly of",
+      "RO:0002592": "results in organization of",
+      "RO:0004008": "has primary output",
+      "RO:0004009": "has primary input",
+      "GO:0015934": "large ribosomal subunit",
+      "GO:0044391": "ribosomal subunit",
+      "GO:0042254": "ribosome biogenesis",
+      "GO:0042273": "ribosomal large subunit biogenesis",
+      "GO:0000027": "ribosomal large subunit assembly",
+      "GO:0038202": "TORC1 signaling",
+      "GO:0000502": "proteasome complex",
+      "GO:0005840": "ribosome",
+      "GO:0022625": "cytosolic large ribosomal subunit",
+      "CHEBI:33697": "ribonucleic acid",
+      "CHEBI:37565": "GTP(4-)",
+      "CHEBI:57427": "L-leucine zwitterion"
+    },
+    "examples": {
+      "BOP1": {
+        "n_complexes": 1,
+        "n_direct_go": 12,
+        "bridges": [
+          {
+            "from_go": "GO:0000027",
+            "from_lbl": "ribosomal large subunit assembly",
+            "rel": "RO:0002588",
+            "rel_lbl": "results in assembly of",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0043021",
+            "from_lbl": "ribonucleoprotein complex binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:1990904",
+            "to_lbl": "ribonucleoprotein complex"
+          }
+        ]
+      },
+      "NMD3": {
+        "n_complexes": 0,
+        "n_direct_go": 10,
+        "bridges": [
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          },
+          {
+            "from_go": "GO:0000055",
+            "from_lbl": "ribosomal large subunit export from nucleus",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0043023",
+            "from_lbl": "ribosomal large subunit binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          }
+        ]
+      },
+      "LSG1": {
+        "n_complexes": 0,
+        "n_direct_go": 8,
+        "bridges": [
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          },
+          {
+            "from_go": "GO:0000054",
+            "from_lbl": "ribosomal subunit export from nucleus",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0044391",
+            "to_lbl": "ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0051168",
+            "from_lbl": "nuclear export",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0051168",
+            "from_lbl": "nuclear export",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0051168",
+            "from_lbl": "nuclear export",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          }
+        ]
+      },
+      "RPL5": {
+        "n_complexes": 3,
+        "n_direct_go": 28,
+        "bridges": [
+          {
+            "from_go": "GO:0000027",
+            "from_lbl": "ribosomal large subunit assembly",
+            "rel": "RO:0002588",
+            "rel_lbl": "results in assembly of",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          }
+        ]
+      },
+      "RPL11": {
+        "n_complexes": 3,
+        "n_direct_go": 25,
+        "bridges": [
+          {
+            "from_go": "GO:0000027",
+            "from_lbl": "ribosomal large subunit assembly",
+            "rel": "RO:0002588",
+            "rel_lbl": "results in assembly of",
+            "to_go": "GO:0015934",
+            "to_lbl": "large ribosomal subunit"
+          },
+          {
+            "from_go": "GO:0034504",
+            "from_lbl": "protein localization to nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0005634",
+            "to_lbl": "nucleus"
+          }
+        ]
+      },
+      "PSMA1": {
+        "n_complexes": 14,
+        "n_direct_go": 8,
+        "bridges": []
+      },
+      "MTOR": {
+        "n_complexes": 2,
+        "n_direct_go": 58,
+        "bridges": []
+      },
+      "RPTOR": {
+        "n_complexes": 1,
+        "n_direct_go": 35,
+        "bridges": [
+          {
+            "from_go": "GO:0044877",
+            "from_lbl": "protein-containing complex binding",
+            "rel": "RO:0004009",
+            "rel_lbl": "has primary input",
+            "to_go": "GO:0032991",
+            "to_lbl": "protein-containing complex"
+          }
+        ]
+      },
+      "TSC2": {
+        "n_complexes": 1,
+        "n_direct_go": 32,
+        "bridges": [
+          {
+            "from_go": "GO:0006606",
+            "from_lbl": "protein import into nucleus",
+            "rel": "RO:0002338",
+            "rel_lbl": "has target start location",
+            "to_go": "GO:0005829",
+            "to_lbl": "cytosol"
+          },
+          {
+            "from_go": "GO:0006606",
+            "from_lbl": "protein import into nucleus",
+            "rel": "RO:0002339",
+            "rel_lbl": "has target end location",
+            "to_go": "GO:0031981",
+            "to_lbl": "nuclear lumen"
+          },
+          {
+            "from_go": "GO:0006606",
+            "from_lbl": "protein import into nucleus",
+            "rel": "RO:0002342",
+            "rel_lbl": "results in transport across",
+            "to_go": "GO:0005635",
+            "to_lbl": "nuclear envelope"
+          }
+        ]
+      },
+      "GART": {
+        "n_complexes": 0,
+        "n_direct_go": 10,
+        "bridges": []
+      }
+    }
+  }
+}

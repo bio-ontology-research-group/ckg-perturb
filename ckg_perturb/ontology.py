@@ -94,6 +94,37 @@ GOPLUS_CAUSAL_BRIDGE_POS = {
     REL_HAS_PRIM_IN,
 }
 
+# Frozen CKG-Pert v1.0 sharp GO-Plus BP<->CC<->MF bridge relations (excluding generic localization hubs)
+SHARP_BRIDGE_RELS = {
+    REL_ASSEMBLY_OF,
+    REL_ORG_OF,
+    REL_DISASSEMBLY_OF,
+    REL_CAPABLE_OF,
+    REL_CAPABLE_OF_PART_OF,
+    REL_HAS_PRIM_IN,
+}
+GENERIC_SKIP_GO = {
+    "GO:0005575", "GO:0008150", "GO:0003674", "GO:0110165",
+    "GO:0005622", "GO:0005634", "GO:0005737", "GO:0005829",
+    "GO:0005654", "GO:0016020", "GO:0005886", "GO:0005576", "GO:0005615",
+}
+CKG_V1_BLOCKS = [
+    "complex",
+    "goplus_enriched_dir",
+    "part_of",
+    "tax_go",
+    "goplus_sharp_bridge",
+    "reg1_goplus_unsigned",
+    "goplus_ext",
+]
+GO_OBO_V1_BLOCKS = [
+    "complex",
+    "direct_go",
+    "part_of",
+    "tax_go",
+    "reg1_go_unsigned",
+]
+
 
 def _short_id(iri: str) -> str:
     if not iri:
@@ -542,3 +573,159 @@ class OntologyCKG:
             blocks["omnipath"][g] = op_d
 
         return blocks
+
+    def extract_ckg_v1_blocks(self, genes: List[str]) -> Dict[str, Dict[str, Dict[str, float]]]:
+        """Frozen CKG-Pert v1.0 ontology block extractor (CONFIRMATORY_CONTRACT.json v1.0.0).
+
+        Returns the 7 frozen CKG-Pert v1.0 blocks plus ablation & flat comparators:
+          - complex, direct_go, goplus_enriched_dir, part_of, tax_go
+          - goplus_sharp_bridge, reg1_go_unsigned, reg1_go_signed,
+            reg1_goplus_unsigned, reg1_goplus_signed, goplus_ext
+          - untyped_go (direct_go + part_of + tax_go)
+          - flat_all_obo, flat_all_goplus (identical materialized facts, NO block separation)
+        """
+        sharp_targets = {
+            tgt
+            for pairs in self.goplus_bridges.values()
+            for rel, tgt in pairs
+            if rel in SHARP_BRIDGE_RELS and tgt not in GENERIC_SKIP_GO
+        }
+        blks: Dict[str, Dict[str, Dict[str, float]]] = {
+            k: {} for k in (
+                "complex",
+                "direct_go",
+                "part_of",
+                "tax_go",
+                "reg1_go_signed",
+                "reg1_go_unsigned",
+                "goplus_sharp_bridge",
+                "goplus_enriched_dir",
+                "reg1_goplus_signed",
+                "reg1_goplus_unsigned",
+                "goplus_ext",
+                "untyped_go",
+                "flat_all_obo",
+                "flat_all_goplus",
+            )
+        }
+
+        for g in genes:
+            dir_t = self.gene_go_direct.get(g, set())
+            po = self.transitive_closure(self.part_of, dir_t, max_depth=6)
+            occ = {cc for t in (dir_t | po) for cc in self.occurs_in.get(t, set())}
+            go_anc = self.transitive_closure(self.isa_go, dir_t, max_depth=10)
+
+            cpx_d = {c: 1.0 for c in self.gene_complexes.get(g, set())}
+            dir_d = {t: 1.0 for t in dir_t}
+            po_d = {**{t: 1.0 for t in po}, **{f"OCC:{cc}": 1.0 for cc in occ}}
+            tax_d = {t: 1.0 for t in go_anc}
+
+            const_t = dir_t | po
+            r1_go_s: Dict[str, float] = {}
+            r1_go_u: Dict[str, float] = {}
+            for t in const_t:
+                for tgt, sgn in self.mech_go_reg.get(t, ()):
+                    val = float(-sgn)
+                    if tgt in r1_go_s and r1_go_s[tgt] != val:
+                        r1_go_s[tgt] = 0.0
+                    else:
+                        r1_go_s[tgt] = val
+                    r1_go_u[tgt] = 1.0
+
+            br_d: Dict[str, float] = {}
+            const_anc2 = self.transitive_closure(self.isa_go, const_t, max_depth=2)
+            for t in const_t:
+                if t in sharp_targets:
+                    br_d[f"BR:{t}"] = 1.0
+            for t in const_anc2:
+                if t in sharp_targets:
+                    br_d[f"BR:{t}"] = max(br_d.get(f"BR:{t}", 0.0), 0.8)
+            near_t = const_t | {p for t in dir_t for p in self.isa_go.get(t, ())}
+            gp_added_targets: Dict[str, float] = {}
+            for t in near_t:
+                for rel, tgt in self.goplus_bridges.get(t, ()):
+                    if rel in SHARP_BRIDGE_RELS and tgt not in GENERIC_SKIP_GO:
+                        br_d[f"BR:{tgt}"] = max(br_d.get(f"BR:{tgt}", 0.0), 1.0)
+                        gp_added_targets[tgt] = max(gp_added_targets.get(tgt, 0.0), 0.85)
+                        for wh in self.part_of.get(tgt, ()):
+                            if wh in sharp_targets:
+                                br_d[f"BR:{wh}"] = max(br_d.get(f"BR:{wh}", 0.0), 0.7)
+                                gp_added_targets[wh] = max(gp_added_targets.get(wh, 0.0), 0.6)
+
+            enr_dir = dict(dir_d)
+            for tgt, wv in gp_added_targets.items():
+                enr_dir[tgt] = max(enr_dir.get(tgt, 0.0), wv)
+
+            r1_gp_s = dict(r1_go_s)
+            r1_gp_u = dict(r1_go_u)
+            for t in const_t:
+                for tgt, sgn in self.mech_goplus.get(t, ()):
+                    if tgt in GENERIC_SKIP_GO:
+                        continue
+                    val = float(-sgn)
+                    if tgt in r1_gp_s and r1_gp_s[tgt] != val:
+                        r1_gp_s[tgt] = 0.0
+                    else:
+                        r1_gp_s[tgt] = val
+                    r1_gp_u[tgt] = 1.0
+
+            ext_d: Dict[str, float] = {}
+            for t in dir_t:
+                for pe in self.go_participants.get(t, ()):
+                    ext_d[f"EXT:{pe}"] = 1.0
+                    for role in self.chebi_roles.get(pe, ()):
+                        ext_d[f"ROLE:{role}"] = max(ext_d.get(f"ROLE:{role}", 0.0), 0.7)
+                for rel, fil, _ in self.ldefs.get(t, []):
+                    if not fil.startswith("GO:"):
+                        ext_d[f"EXT:{fil}"] = 1.0
+                        for role in self.chebi_roles.get(fil, ()):
+                            ext_d[f"ROLE:{role}"] = max(ext_d.get(f"ROLE:{role}", 0.0), 0.7)
+
+            blks["complex"][g] = cpx_d
+            blks["direct_go"][g] = dir_d
+            blks["part_of"][g] = po_d
+            blks["tax_go"][g] = tax_d
+            blks["reg1_go_signed"][g] = {k: v for k, v in r1_go_s.items() if v != 0.0}
+            blks["reg1_go_unsigned"][g] = r1_go_u
+            blks["goplus_sharp_bridge"][g] = br_d
+            blks["goplus_enriched_dir"][g] = enr_dir
+            blks["reg1_goplus_signed"][g] = {k: v for k, v in r1_gp_s.items() if v != 0.0}
+            blks["reg1_goplus_unsigned"][g] = r1_gp_u
+            blks["goplus_ext"][g] = ext_d
+            blks["untyped_go"][g] = {**dir_d, **po_d, **tax_d}
+
+        # Align direct/constitutive members of regulated processes into reg1 blocks
+        reg_targets_go = {k for d in blks["reg1_go_unsigned"].values() for k in d}
+        reg_targets_gp = {k for d in blks["reg1_goplus_unsigned"].values() for k in d}
+        for g in genes:
+            dir_t = self.gene_go_direct.get(g, set())
+            const_t = dir_t | self.transitive_closure(self.part_of, dir_t, max_depth=4)
+            for t in const_t:
+                if t in reg_targets_go:
+                    if t not in blks["reg1_go_signed"][g]:
+                        blks["reg1_go_signed"][g][t] = -1.0
+                    blks["reg1_go_unsigned"][g][t] = 1.0
+                if t in reg_targets_gp:
+                    if t not in blks["reg1_goplus_signed"][g]:
+                        blks["reg1_goplus_signed"][g][t] = -1.0
+                    blks["reg1_goplus_unsigned"][g][t] = 1.0
+
+            # Build flat comparators AFTER alignment so they carry the EXACT same materialized facts!
+            blks["flat_all_obo"][g] = {
+                **blks["complex"][g],
+                **blks["direct_go"][g],
+                **blks["part_of"][g],
+                **blks["tax_go"][g],
+                **{f"R:{k}": v for k, v in blks["reg1_go_unsigned"][g].items()},
+            }
+            blks["flat_all_goplus"][g] = {
+                **blks["complex"][g],
+                **blks["goplus_enriched_dir"][g],
+                **blks["part_of"][g],
+                **blks["tax_go"][g],
+                **blks["goplus_sharp_bridge"][g],
+                **blks["goplus_ext"][g],
+                **{f"R:{k}": v for k, v in blks["reg1_goplus_unsigned"][g].items()},
+            }
+
+        return blks

@@ -35,6 +35,17 @@ def top_k_de_pearson(pred_ref: np.ndarray, obs_ref: np.ndarray, k: int = 20) -> 
     return out
 
 
+def top_k_de_mse(pred_delta: np.ndarray, obs_delta: np.ndarray, k: int = 20) -> np.ndarray:
+    """Per-perturbation MSE on each perturbation's top-k true |obs_delta| DE genes (PertAdapt Table 2)."""
+    n = obs_delta.shape[0]
+    out = np.zeros(n, dtype=np.float64)
+    for i in range(n):
+        idx = np.argsort(-np.abs(obs_delta[i]))[:k]
+        diff = pred_delta[i, idx] - obs_delta[i, idx]
+        out[i] = float(np.mean(diff * diff))
+    return out
+
+
 def centroid_accuracy(pred_delta: np.ndarray, obs_delta: np.ndarray) -> np.ndarray:
     """Exact Systema centroid accuracy (mlbio-epfl/systema/evaluation/centroid_accuracy.py).
 
@@ -90,6 +101,7 @@ def evaluate_predictions(
     obs_sys = obs_delta - ref
     r_sys = pearson_rows(pred_sys, obs_sys)
     r_sys20 = top_k_de_pearson(pred_sys, obs_sys, k=20)
+    top20_mse = top_k_de_mse(pred_delta, obs_delta, k=20)
     cent_acc = centroid_accuracy(pred_delta, obs_delta)
     retr = retrieval_score(pred_delta, obs_delta)
     return {
@@ -99,6 +111,7 @@ def evaluate_predictions(
         "l2": l2,
         "centroid_acc": cent_acc,
         "retrieval": retr,
+        "top20_mse": top20_mse,
     }
 
 
@@ -134,3 +147,45 @@ def paired_gene_bootstrap(
         "n_obs": int(len(diff)),
         "n_genes": int(len(uniq)),
     }
+
+
+def paired_gene_signflip_p(
+    vals_a: np.ndarray,
+    vals_b: np.ndarray,
+    genes: list[str],
+    n_perm: int = 10000,
+    seed: int = 20261208,
+) -> float:
+    """Two-sided paired cluster sign-flip permutation p-value (flipping sign per unique gene)."""
+    diff = np.asarray(vals_a, dtype=np.float64) - np.asarray(vals_b, dtype=np.float64)
+    uniq = sorted(set(genes))
+    g2idx: dict[str, list[int]] = {g: [] for g in uniq}
+    for i, g in enumerate(genes):
+        g2idx[g].append(i)
+    g_sum = np.array([diff[g2idx[g]].sum() for g in uniq], dtype=np.float64)
+    obs = abs(float(g_sum.sum()))
+    rng = np.random.default_rng(seed)
+    # Chunked to avoid excessive memory for large n_perm * G
+    ge = 0
+    chunk = 2000
+    for start in range(0, n_perm, chunk):
+        m = min(chunk, n_perm - start)
+        signs = rng.choice((-1.0, 1.0), size=(m, len(uniq)))
+        perm_stats = np.abs(signs @ g_sum)
+        ge += int(np.sum(perm_stats >= obs - 1e-15))
+    return float((ge + 1) / (n_perm + 1))
+
+
+def holm_bonferroni(pvals: list[float]) -> list[float]:
+    """Holm-Bonferroni step-down adjusted p-values preserving original order."""
+    m = len(pvals)
+    if m == 0:
+        return []
+    order = np.argsort(pvals)
+    adj = np.empty(m, dtype=np.float64)
+    running_max = 0.0
+    for rank, idx in enumerate(order):
+        val = min(1.0, float(pvals[idx]) * (m - rank))
+        running_max = max(running_max, val)
+        adj[idx] = running_max
+    return [float(x) for x in adj]
