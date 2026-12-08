@@ -1,0 +1,136 @@
+"""Standardized Perturb-seq evaluation metrics matching Ahlmann-Eltze (2025),
+Systema (Viñas Torné et al. 2025/2026), and TxPert (Wenkel et al. 2025).
+
+All inputs are delta profiles relative to control: D_obs = Y_obs - ctrl,
+D_pred = Y_pred - ctrl, and train_mean = mean(D_train) on the scored gene set.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy.spatial.distance import cdist
+
+
+def pearson_rows(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Row-wise Pearson correlation; constant predictions score 0.0 (never dropped)."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    xc = x - x.mean(axis=-1, keepdims=True)
+    yc = y - y.mean(axis=-1, keepdims=True)
+    nx = np.linalg.norm(xc, axis=-1)
+    ny = np.linalg.norm(yc, axis=-1)
+    return np.where((nx > 1e-12) & (ny > 1e-12), (xc * yc).sum(axis=-1) / np.maximum(nx * ny, 1e-300), 0.0)
+
+
+def l2_rows(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    return np.linalg.norm(np.asarray(x, dtype=np.float64) - np.asarray(y, dtype=np.float64), axis=-1)
+
+
+def top_k_de_pearson(pred_ref: np.ndarray, obs_ref: np.ndarray, k: int = 20) -> np.ndarray:
+    """Per-perturbation Pearson correlation on each perturbation's top-k true |obs_ref| genes."""
+    n = obs_ref.shape[0]
+    out = np.zeros(n, dtype=np.float64)
+    for i in range(n):
+        idx = np.argsort(-np.abs(obs_ref[i]))[:k]
+        out[i] = float(pearson_rows(pred_ref[i, idx], obs_ref[i, idx]))
+    return out
+
+
+def centroid_accuracy(pred_delta: np.ndarray, obs_delta: np.ndarray) -> np.ndarray:
+    """Exact Systema centroid accuracy (mlbio-epfl/systema/evaluation/centroid_accuracy.py).
+
+    For each perturbation i, fraction of other ground-truth perturbations j != i whose
+    Euclidean distance to pred_delta[i] is strictly greater than ||pred_delta[i] - obs_delta[i]||_2.
+    Random/constant predictor scores ~0.5.
+    """
+    dists = cdist(pred_delta, obs_delta, metric="euclidean")  # (N, N)
+    self_d = np.diag(dists)[:, None]
+    n = dists.shape[0]
+    if n <= 1:
+        return np.zeros(n, dtype=np.float64)
+    return (dists > self_d).sum(axis=1) / float(n - 1)
+
+
+def retrieval_score(pred_delta: np.ndarray, obs_delta: np.ndarray) -> np.ndarray:
+    """Exact TxPert Pearson-delta retrieval score (Wenkel et al. 2025, Section 4.1).
+
+    For each perturbation i, fraction of other ground-truth perturbations j != i with
+    cor(pred_i, obs_i) >= cor(pred_i, obs_j) (strictly > for ties split cleanly).
+    """
+    p = pred_delta - pred_delta.mean(axis=1, keepdims=True)
+    o = obs_delta - obs_delta.mean(axis=1, keepdims=True)
+    pn = np.linalg.norm(p, axis=1, keepdims=True)
+    on = np.linalg.norm(o, axis=1, keepdims=True)
+    p = np.where(pn > 1e-12, p / np.maximum(pn, 1e-300), 0.0)
+    o = np.where(on > 1e-12, o / np.maximum(on, 1e-300), 0.0)
+    sim = p @ o.T  # (N, N): sim[i, j] = cor(pred_i, obs_j)
+    self_s = np.diag(sim)[:, None]
+    n = sim.shape[0]
+    if n <= 1:
+        return np.zeros(n, dtype=np.float64)
+    # Count j != i where self_s >= sim[i, j] (matches TxPert indicator formula, excluding i)
+    ge = (self_s >= sim).sum(axis=1) - 1
+    return ge / float(n - 1)
+
+
+def evaluate_predictions(
+    pred_delta: np.ndarray,
+    obs_delta: np.ndarray,
+    train_mean_delta: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """Compute per-perturbation metric vectors.
+
+    train_mean_delta can be shape (M,) for test evaluation or (N, M) for LOO evaluation.
+    """
+    ref = np.asarray(train_mean_delta, dtype=np.float64)
+    if ref.ndim == 1:
+        ref = ref[None, :]
+    r_delta = pearson_rows(pred_delta, obs_delta)
+    l2 = l2_rows(pred_delta, obs_delta)
+    pred_sys = pred_delta - ref
+    obs_sys = obs_delta - ref
+    r_sys = pearson_rows(pred_sys, obs_sys)
+    r_sys20 = top_k_de_pearson(pred_sys, obs_sys, k=20)
+    cent_acc = centroid_accuracy(pred_delta, obs_delta)
+    retr = retrieval_score(pred_delta, obs_delta)
+    return {
+        "r_delta": r_delta,
+        "r_sys": r_sys,
+        "r_sys20": r_sys20,
+        "l2": l2,
+        "centroid_acc": cent_acc,
+        "retrieval": retr,
+    }
+
+
+def summarize_metrics(m: dict[str, np.ndarray], mask: np.ndarray | None = None) -> dict[str, float]:
+    idx = slice(None) if mask is None else np.where(mask)[0]
+    return {k: float(np.mean(v[idx])) for k, v in m.items()}
+
+
+def paired_gene_bootstrap(
+    vals_a: np.ndarray,
+    vals_b: np.ndarray,
+    genes: list[str],
+    n_boot: int = 5000,
+    seed: int = 20261208,
+) -> dict[str, float]:
+    """Paired percentile bootstrap resampling unique gene symbols (keeping repeated observations together)."""
+    diff = np.asarray(vals_a, dtype=np.float64) - np.asarray(vals_b, dtype=np.float64)
+    uniq = sorted(set(genes))
+    g2idx: dict[str, list[int]] = {g: [] for g in uniq}
+    for i, g in enumerate(genes):
+        g2idx[g].append(i)
+    # Sum and count per gene for O(G * n_boot) exact vectorized cluster bootstrap
+    g_sum = np.array([diff[g2idx[g]].sum() for g in uniq], dtype=np.float64)
+    g_cnt = np.array([len(g2idx[g]) for g in uniq], dtype=np.float64)
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, len(uniq), size=(n_boot, len(uniq)))
+    boot = g_sum[draws].sum(axis=1) / g_cnt[draws].sum(axis=1)
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    return {
+        "delta": float(diff.mean()),
+        "ci_lo": float(lo),
+        "ci_hi": float(hi),
+        "n_obs": int(len(diff)),
+        "n_genes": int(len(uniq)),
+    }

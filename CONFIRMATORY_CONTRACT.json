@@ -1,0 +1,50 @@
+{
+  "contract_version": "1.0.0",
+  "frozen_date": "2026-12-08",
+  "venue": "ISMB/ECCB 2027 (Bioinformatics, 9-page proceedings)",
+  "gate1_verdict": "GREEN (approved by Robert Hoehndorf on 2026-12-08)",
+  "main_message": "Representing Gene Ontology logical definitions (GO-Plus OWL axioms) and protein complexes as a relation-typed Causal Knowledge Graph—separating constitutive subunits, cross-branch definitional bridges, and taxonomic hierarchies under empirical residual-agreement weighting (Version Invariance) and explicit target knockdown intervention do(g down)—substantially outperforms untyped GO, flat-table comparators, linear co-expression baselines (lpm_selftrained), TxPert, PertAdapt, and 35-40-source PRESAGE across five Perturb-seq benchmarks, and consistently upgrades TxPert (Exphormer-MG), PRESAGE, and PertAdapt (GB.Cell-3M) when plugged into their published architectures.",
+  "ontology_provenance": {
+    "replogle_k562_essential": {"go_plus": "data/go/go-plus-2025-10-10-elk.json", "gaf_cutoff": null},
+    "replogle_rpe1_essential": {"go_plus": "data/go/go-plus-2025-10-10-elk.json", "gaf_cutoff": null},
+    "replogle_k562_gwps": {"go_plus": "data/go/go-plus-2025-10-10-elk.json", "gaf_cutoff": null},
+    "nadig_hepg2": {"go_plus": "data/go/go-plus-2023-11-15-elk.json", "gaf_cutoff": "20231231"},
+    "nadig_jurkat": {"go_plus": "data/go/go-plus-2023-11-15-elk.json", "gaf_cutoff": "20231231"},
+    "complex_portal": "data/complexes/complexportal_9606.tsv",
+    "gaf": "implementation/go_perturb/data/goa_human.gaf.gz",
+    "exclude_evidence": ["ND"]
+  },
+  "ckg_pert_v1_spec": {
+    "blocks": [
+      "complex",
+      "goplus_enriched_dir",
+      "part_of",
+      "tax_go",
+      "goplus_sharp_bridge",
+      "reg1_goplus_unsigned",
+      "goplus_ext"
+    ],
+    "vi_weighting": {"enabled": true, "power": 1.0, "use_odds": false, "with_idf": true, "min_train_df": 2, "max_train_df": 250},
+    "mkl": {"normalization": "sum_w", "cos_norm": false, "grid": [0.0, 0.1, 0.25, 0.5, 1.0, 2.0], "passes": 2, "inner_cv_folds": 3, "objective": "-MSE"},
+    "krr_alpha_grid": [0.1, 0.3, 0.6, 1.0, 2.0, 3.0, 6.0, 10.0],
+    "self_knockdown_do": true,
+    "pruned_at_gate1": ["readout_ckg_smoothing_C2b", "hardcoded_neg_reg_sign_flip", "cos_norm", "omnipath"]
+  },
+  "confirmatory_test_splits": {
+    "replogle_k562_essential": {"protocol": "GEARS official split['test']", "seeds": [1, 2], "top_k_readouts": 1000},
+    "replogle_rpe1_essential": {"protocol": "GEARS official split['test']", "seeds": [1, 2], "top_k_readouts": 1000},
+    "nadig_hepg2": {"protocol": "GSE264667 frozen 5-fold outer test folds 0..4 (train on remaining 4 folds)", "folds": [0, 1, 2, 3, 4], "top_k_readouts": 1000},
+    "nadig_jurkat": {"protocol": "GSE264667 frozen 5-fold outer test folds 0..4 (train on remaining 4 folds)", "folds": [0, 1, 2, 3, 4], "top_k_readouts": 1000},
+    "replogle_k562_gwps": {"protocol": "Strong perturbations (energy_test_p_value < 0.01, num_cells >= 50) 5-fold outer test folds 0..4 (seed=20261208)", "folds": [0, 1, 2, 3, 4], "top_k_readouts": 1000},
+    "replogle_k562_gwps_cpx_ood": {"protocol": "Complex-Portal connected-component 5-fold OOD outer test folds 0..4 (leaked_mates = 0 per fold, seed=20261208)", "folds": [0, 1, 2, 3, 4], "top_k_readouts": 1000}
+  },
+  "metrics": ["r_sys", "r_sys20", "r_delta", "l2", "centroid_acc", "retrieval", "top20_mse"],
+  "strata": ["all", "no_cpx"],
+  "statistical_inference": {"bootstrap": "paired_gene_cluster", "n_boot": 5000, "seed": 20261208, "multiple_testing": "Holm-Bonferroni"},
+  "sota_baselines_and_plugins": {
+    "linear_and_kernel": ["train_mean", "lpm_selftrained", "untyped_go_krr", "flat_goplus_vi", "mkl_go_obo_vi", "mkl_goplus_no_vi", "ckg_pert_no_selfdo", "ckg_pert", "shuffled_ckg", "string_only", "string_plus_untyped_go", "string_plus_ckg_pert", "track_b_other_only", "track_b_other_plus_ckg_pert"],
+    "presage": {"models": ["PRESAGE_NN", "PRESAGE_KRR"], "tiers": ["MSigDB_GO", "Knowledge_35", "Full_40"], "plugins": ["plus_CKG", "plus_CKG_selfDO"], "nn_seeds": [0, 1, 2]},
+    "txpert": {"architecture": "valence-labs/TxPert Exphormer-MG", "variants": ["TxPert_GO_untyped", "TxPert_CKG_only", "TxPert_CKG_only_selfDO", "TxPert_Shuffled_CKG", "TxPert_STRING_only", "TxPert_MG_STRING_untypedGO", "TxPert_MG_STRING_CKG", "TxPert_MG_STRING_CKG_selfDO"], "seeds": [0, 1, 2]},
+    "pertadapt": {"architecture": "BaiDing1234/PertAdapt PertAdapterNew + SGConv over frozen HuggingFace genbio-ai/GB.Cell-3M", "variants": ["PertAdapt_GO_untyped", "PertAdapt_CKG", "PertAdapt_CKG_selfDO", "PertAdapt_Shuffled_CKG"], "seeds": [0, 1, 2], "benchmarks": ["replogle_k562_essential", "replogle_rpe1_essential", "nadig_hepg2", "nadig_jurkat"]}
+  }
+}
