@@ -28,39 +28,21 @@ import pandas as pd
 import torch
 import torch.nn.functional as F
 
-# Allow running both locally and on Orix (/mnt/data/u/hohndor/ckg_perturb)
 SCRIPT_DIR = Path(__file__).resolve().parent
 PKG_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(PKG_DIR))
 
-ORIX_BASE = Path("/mnt/data/u/hohndor/ckg_perturb")
-LOCAL_BASE = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs")
-ON_ORIX = ORIX_BASE.exists() and not (LOCAL_BASE / "data/go/go-plus-2025-10-10-elk.json").exists()
+from ckg_perturb.config import get_paths
 
-if ON_ORIX:
-    TXPERT_REPO = ORIX_BASE / "repos/TxPert"
-    DATA_ROOT = ORIX_BASE / "data"
-    GO_PLUS_2025 = DATA_ROOT / "go/go-plus-2025-10-10-elk.json"
-    GO_PLUS_2023 = DATA_ROOT / "go/go-plus-2023-11-15-elk.json"
-    GAF = DATA_ROOT / "complexes/goa_human.gaf.gz"
-    CPX = DATA_ROOT / "complexes/complexportal_9606.tsv"
-    OMNI = DATA_ROOT / "omnipath/omnipath_interactions.tsv"
-else:
-    TXPERT_REPO = LOCAL_BASE / "literature/ismb_2027_perturb/repos/TxPert"
-    DATA_ROOT = LOCAL_BASE / "data"
-    GO_PLUS_2025 = DATA_ROOT / "go/go-plus-2025-10-10-elk.json"
-    GO_PLUS_2023 = DATA_ROOT / "go/go-plus-2023-11-15-elk.json"
-    GAF = LOCAL_BASE / "implementation/go_perturb/data/goa_human.gaf.gz"
-    CPX = DATA_ROOT / "complexes/complexportal_9606.tsv"
-    OMNI = DATA_ROOT / "omnipath_20261027/omnipath_interactions.tsv"
+PATHS = get_paths()
+TXPERT_REPO = PATHS.txpert_repo
+GO_PLUS_2025 = PATHS.go_plus_2025
+GO_PLUS_2023 = PATHS.go_plus_2023
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
 
 sys.path.insert(0, str(TXPERT_REPO))
-
-import ckg_perturb.datasets as ds_mod
-if ON_ORIX:
-    ds_mod.GEARS_DIR = DATA_ROOT / "gears_pert_data"
-    ds_mod.PERT_DIR = DATA_ROOT / "perturbseq"
-    ds_mod.NADIG_DIR = DATA_ROOT / "nadig"
 
 from ckg_perturb.ontology import OntologyCKG
 from ckg_perturb.datasets import load_replogle_gears, load_nadig_dev_fold, load_replogle_gwps

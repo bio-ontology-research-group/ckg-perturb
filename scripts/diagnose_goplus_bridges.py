@@ -11,6 +11,7 @@ import numpy as np
 PKG_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PKG_DIR))
 
+from ckg_perturb.config import get_paths
 from ckg_perturb.ontology import OntologyCKG, SHARP_BRIDGE_RELS, GENERIC_SKIP_GO
 from ckg_perturb.datasets import (
     load_replogle_gears,
@@ -20,12 +21,12 @@ from ckg_perturb.datasets import (
 )
 from ckg_perturb.metrics import paired_gene_bootstrap
 
-ROOT = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs")
-GAF = ROOT / "implementation/go_perturb/data/goa_human.gaf.gz"
-CPX = ROOT / "data/complexes/complexportal_9606.tsv"
-GO_2025 = ROOT / "data/go/go-plus-2025-10-10-elk.json"
-GO_2023 = ROOT / "data/go/go-plus-2023-11-15-elk.json"
-CONF_DIR = PKG_DIR / "results/confirmatory"
+PATHS = get_paths()
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+GO_2025 = PATHS.go_plus_2025
+GO_2023 = PATHS.go_plus_2023
+CONF_DIR = PATHS.results_dir / "confirmatory"
 
 
 def main():

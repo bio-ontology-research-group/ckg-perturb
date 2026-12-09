@@ -22,10 +22,13 @@ import numpy as np
 PKG_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PKG_DIR))
 
+from ckg_perturb.config import get_paths
 from ckg_perturb.metrics import paired_gene_bootstrap, paired_gene_signflip_p, holm_bonferroni
 
-CONF_DIR = PKG_DIR / "results/confirmatory"
-MACRO_OUT = PKG_DIR.parent / "paper/ckg/gen_confirmatory_macros.tex"
+PATHS = get_paths()
+CONF_DIR = PATHS.results_dir / "confirmatory"
+MACRO_OUT = PATHS.paper_ckg_dir / "gen_confirmatory_macros.tex"
+MACRO_OUT.parent.mkdir(parents=True, exist_ok=True)
 
 MAIN_DATASETS = [
     "replogle_k562_essential",

@@ -29,19 +29,15 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PKG_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(PKG_DIR))
 
-ORIX_BASE = Path("/mnt/data/u/hohndor/ckg_perturb")
-DATA_ROOT = ORIX_BASE / "data"
-PRESAGE_CACHE = ORIX_BASE / "presage_cache/cache"
-GO_PLUS_2025 = DATA_ROOT / "go/go-plus-2025-10-10-elk.json"
-GO_PLUS_2023 = DATA_ROOT / "go/go-plus-2023-11-15-elk.json"
-GAF = DATA_ROOT / "complexes/goa_human.gaf.gz"
-CPX = DATA_ROOT / "complexes/complexportal_9606.tsv"
-OMNI = DATA_ROOT / "omnipath/omnipath_interactions.tsv"
+from ckg_perturb.config import get_paths
 
-import ckg_perturb.datasets as ds_mod
-ds_mod.GEARS_DIR = DATA_ROOT / "gears_pert_data"
-ds_mod.PERT_DIR = DATA_ROOT / "perturbseq"
-ds_mod.NADIG_DIR = DATA_ROOT / "nadig"
+PATHS = get_paths()
+PRESAGE_CACHE = PATHS.presage_cache
+GO_PLUS_2025 = PATHS.go_plus_2025
+GO_PLUS_2023 = PATHS.go_plus_2023
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
 
 from ckg_perturb.ontology import OntologyCKG
 from ckg_perturb.datasets import (
@@ -315,7 +311,7 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--mode", default="both", choices=["krr", "nn", "both"])
-    ap.add_argument("--out-dir", type=Path, default=ORIX_BASE / "results/confirmatory")
+    ap.add_argument("--out-dir", type=Path, default=PATHS.results_dir / "confirmatory")
     args = ap.parse_args()
     run_dataset(args.dataset, args.seeds, args.device, args.mode, args.out_dir)
 

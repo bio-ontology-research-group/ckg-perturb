@@ -5,9 +5,14 @@ from __future__ import annotations
 
 import csv
 import json
+import sys
 from pathlib import Path
 
-RES = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs/ckg-perturb/results")
+PKG_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PKG_DIR))
+from ckg_perturb.config import get_paths
+
+RES = get_paths().results_dir
 ORIX = RES / "orix"
 DATASETS = ["K562_ess_trCV", "RPE1_ess_trCV", "HepG2_valF1", "Jurkat_valF1", "K562_gwps_valF1"]
 

@@ -1,5 +1,0 @@
-
-=== TxPert Benchmark on K562_ess_trCV (device=cuda, seeds=[0, 1, 2]) ===
-  [K562_ess_trCV  ] TxPert_GO_untyped            | r_d=0.4446±0.0293 r_sys=0.2702±0.0276 r_s20=0.3543 cent=0.6139 retr=0.6364 L2=4.199 | noCPX r_sys=0.1916 (ens r_sys=0.3056)
-  [K562_ess_trCV  ] TxPert_CKG_only              | r_d=0.5003±0.0026 r_sys=0.3433±0.0079 r_s20=0.4564 cent=0.6460 retr=0.6847 L2=3.932 | noCPX r_sys=0.2468 (ens r_sys=0.3787)
-  [K562_ess_trCV  ] TxPert_CKG_only_selfDO       | r_d=0.5119±0.0026 r_sys=0.3627±0.0073 r_s20=0.5096 cent=0.6585 retr=0.7094 L2=3.897 | noCPX r_sys=0.2716 (ens r_sys=0.3978)

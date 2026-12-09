@@ -47,24 +47,20 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PKG_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(PKG_DIR))
 
-ORIX_BASE = Path("/mnt/data/u/hohndor/ckg_perturb")
-TXPERT_REPO = ORIX_BASE / "repos/TxPert"
-PERTADAPT_ROOT = ORIX_BASE / "repos/PertAdapt/AIDOCell/PertAdapter"
-HF_MODEL_DIR = ORIX_BASE / "hf_cache/GB.Cell-3M"
+from ckg_perturb.config import get_paths
+
+PATHS = get_paths()
+TXPERT_REPO = PATHS.txpert_repo
+PERTADAPT_ROOT = PATHS.pertadapt_root
+HF_MODEL_DIR = PATHS.hf_gbcell_dir
 GENE_INDEX_TSV = PERTADAPT_ROOT / "modelgenerator/cell/gene_lists/OS_scRNA_gene_index.19264.tsv"
-DATA_ROOT = ORIX_BASE / "data"
-GO_PLUS_2025 = DATA_ROOT / "go/go-plus-2025-10-10-elk.json"
-GO_PLUS_2023 = DATA_ROOT / "go/go-plus-2023-11-15-elk.json"
-GAF = DATA_ROOT / "complexes/goa_human.gaf.gz"
-CPX = DATA_ROOT / "complexes/complexportal_9606.tsv"
-OMNI = DATA_ROOT / "omnipath/omnipath_interactions.tsv"
+GO_PLUS_2025 = PATHS.go_plus_2025
+GO_PLUS_2023 = PATHS.go_plus_2023
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
 
 sys.path.insert(0, str(PERTADAPT_ROOT))
-
-import ckg_perturb.datasets as ds_mod
-ds_mod.GEARS_DIR = DATA_ROOT / "gears_pert_data"
-ds_mod.PERT_DIR = DATA_ROOT / "perturbseq"
-ds_mod.NADIG_DIR = DATA_ROOT / "nadig"
 
 from ckg_perturb.ontology import OntologyCKG
 from ckg_perturb.datasets import load_replogle_gears, load_nadig_outer_folds
@@ -622,7 +618,7 @@ def main():
     )
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    ap.add_argument("--out-dir", type=Path, default=ORIX_BASE / "results/confirmatory")
+    ap.add_argument("--out-dir", type=Path, default=PATHS.results_dir / "confirmatory")
     ap.add_argument("--smoke-test", action="store_true")
     args = ap.parse_args()
     run_dataset(args.dataset, args.seeds, args.device, args.out_dir, smoke_test=args.smoke_test)

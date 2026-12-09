@@ -9,6 +9,7 @@ Design principles (Robert Hoehndorf style guide):
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 import numpy as np
 import matplotlib
@@ -18,8 +19,12 @@ import matplotlib.patches as mpatches
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
 PKG_DIR = Path(__file__).resolve().parent.parent
-CONF_DIR = PKG_DIR / "results/confirmatory"
-FIG_DIR = PKG_DIR.parent / "paper/ckg/figures"
+sys.path.insert(0, str(PKG_DIR))
+from ckg_perturb.config import get_paths
+
+PATHS = get_paths()
+CONF_DIR = PATHS.results_dir / "confirmatory"
+FIG_DIR = PATHS.paper_ckg_dir / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 # Unified Okabe-Ito colorblind-safe palette

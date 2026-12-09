@@ -1,3 +1,0 @@
-
-=== TxPert Benchmark on RPE1_ess_trCV (device=cuda, seeds=[0, 1, 2]) ===
-  [RPE1_ess_trCV  ] TxPert_GO_untyped            | r_d=0.6509±0.0015 r_sys=0.1767±0.0255 r_s20=0.2041 cent=0.5534 retr=0.5146 L2=5.726 | noCPX r_sys=0.1519 (ens r_sys=0.2162)

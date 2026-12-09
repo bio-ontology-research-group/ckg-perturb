@@ -11,14 +11,15 @@ from pathlib import Path
 PKG_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PKG_DIR))
 
+from ckg_perturb.config import get_paths
 from ckg_perturb.ontology import OntologyCKG, _short_id, _to_curie
 
-ROOT = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs")
-GO_2025 = ROOT / "data/go/go-plus-2025-10-10-elk.json"
-GO_2023 = ROOT / "data/go/go-plus-2023-11-15-elk.json"
-GAF = ROOT / "implementation/go_perturb/data/goa_human.gaf.gz"
-CPX = ROOT / "data/complexes/complexportal_9606.tsv"
-OMNI = ROOT / "data/omnipath_20261027/omnipath_interactions.tsv"
+PATHS = get_paths()
+GO_2025 = PATHS.go_plus_2025
+GO_2023 = PATHS.go_plus_2023
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
 
 TARGET_IDS = [
     "BFO:0000050", "BFO:0000051", "BFO:0000066",

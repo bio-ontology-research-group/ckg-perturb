@@ -23,15 +23,16 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from ckg_perturb.config import get_paths
 from ckg_perturb.ontology import OntologyCKG
 from ckg_perturb.datasets import load_replogle_gears
 
-ROOT = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs")
-GO_PLUS_ELK = ROOT / "data/go/go-plus-2025-10-10-elk.json"
-GAF = ROOT / "implementation/go_perturb/data/goa_human.gaf.gz"
-CPX = ROOT / "data/complexes/complexportal_9606.tsv"
-OMNI = ROOT / "data/omnipath_20261027/omnipath_interactions.tsv"
-OUT = Path(__file__).resolve().parent.parent / "results/toy_verify.json"
+PATHS = get_paths()
+GO_PLUS_ELK = PATHS.go_plus_2025
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
+OUT = PATHS.results_dir / "toy_verify.json"
 
 
 def main():

@@ -1,5 +1,0 @@
-
-=== TxPert Benchmark on K562_gwps_valF1 (device=cuda, seeds=[0, 1, 2]) ===
-  [K562_gwps_valF1] TxPert_GO_untyped            | r_d=0.1575±0.0821 r_sys=0.0230±0.0192 r_s20=0.0416 cent=0.5009 retr=0.5034 L2=2.773 | noCPX r_sys=0.0223 (ens r_sys=0.0018)
-  [K562_gwps_valF1] TxPert_CKG_only              | r_d=0.2158±0.0054 r_sys=0.0503±0.0294 r_s20=0.0936 cent=0.5009 retr=0.5086 L2=2.184 | noCPX r_sys=0.0434 (ens r_sys=0.0887)
-  [K562_gwps_valF1] TxPert_CKG_only_selfDO       | r_d=0.2411±0.0056 r_sys=0.0974±0.0238 r_s20=0.1781 cent=0.5193 retr=0.5678 L2=2.161 | noCPX r_sys=0.0820 (ens r_sys=0.1299)

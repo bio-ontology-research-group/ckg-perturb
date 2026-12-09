@@ -1,8 +1,33 @@
 [project]
 name = "ckg-perturb"
 version = "0.1.0"
-description = "Ontology-typed Causal Knowledge Graphs (GO-Plus + Complex Portal) for unseen genetic perturbation prediction"
+description = "Ontology-typed causal knowledge graphs from GO-Plus logical definitions and Complex Portal for unseen genetic perturbation prediction"
+readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
+authors = [
+    { name = "Robert Hoehndorf", email = "robert.hoehndorf@kaust.edu.sa" },
+]
+keywords = [
+    "causal-knowledge-graph",
+    "gene-ontology",
+    "go-plus",
+    "perturb-seq",
+    "perturbation-prediction",
+    "multiple-kernel-learning",
+    "bioinformatics",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
@@ -10,8 +35,25 @@ dependencies = [
     "pyarrow>=15.0",
     "scikit-learn>=1.4",
     "anndata>=0.10",
-    "matplotlib>=3.10.9",
+    "matplotlib>=3.9",
 ]
+
+[project.optional-dependencies]
+neural = [
+    "torch>=2.2",
+    "torch-geometric>=2.5",
+    "transformers>=4.44",
+    "safetensors>=0.4",
+    "huggingface-hub>=0.24",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/bio-ontology-research-group/ckg-perturb"
+Repository = "https://github.com/bio-ontology-research-group/ckg-perturb"
+Issues = "https://github.com/bio-ontology-research-group/ckg-perturb/issues"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -19,3 +61,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["ckg_perturb*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

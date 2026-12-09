@@ -1,8 +1,8 @@
-"""Evaluate existing frozen GEARS and scGPT predictions on Orix using the exact
+"""Evaluate frozen GEARS and scGPT predictions using the exact
 CONFIRMATORY_CONTRACT.json v1.0.0 metrics (Replogle K562 & RPE1 essential, test seeds 1 & 2).
 
-Reads (strictly read-only, never modifies):
-  /mnt/data/u/hohndor/perturbseq/results/{gears,scgpt}_replogle_{k562,rpe1}_essential_seed{1,2}/
+Reads (strictly read-only) from ``$CKG_FROZEN_PRED_DIR``:
+  <frozen_pred_dir>/{gears,scgpt}_replogle_{k562,rpe1}_essential_seed{1,2}/
 
 For uncovered test perturbations (scGPT only predicts genes in its vocabulary),
 evaluates BOTH:
@@ -12,6 +12,7 @@ And saves per-perturbation metric vectors aligned 1-to-1 with ckg_confirmatory_<
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -23,15 +24,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PKG_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(PKG_DIR))
 
-ORIX_BASE = Path("/mnt/data/u/hohndor/ckg_perturb")
-DATA_ROOT = ORIX_BASE / "data"
-FROZEN_DIR = Path("/mnt/data/u/hohndor/perturbseq/results")
-OUT_DIR = ORIX_BASE / "results/confirmatory"
+from ckg_perturb.config import get_paths
 
-import ckg_perturb.datasets as ds_mod
-ds_mod.GEARS_DIR = DATA_ROOT / "gears_pert_data"
-ds_mod.PERT_DIR = DATA_ROOT / "perturbseq"
-ds_mod.NADIG_DIR = DATA_ROOT / "nadig"
+PATHS = get_paths()
+FROZEN_DIR = PATHS.frozen_pred_dir
+OUT_DIR = PATHS.results_dir / "confirmatory"
 
 from ckg_perturb.ontology import OntologyCKG
 from ckg_perturb.datasets import load_replogle_gears
@@ -139,11 +136,17 @@ def eval_dataset(ds_name: str, ckg: OntologyCKG) -> Dict:
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--frozen-dir", type=Path, default=FROZEN_DIR)
+    ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    args = ap.parse_args()
+    globals()["FROZEN_DIR"] = args.frozen_dir
+    globals()["OUT_DIR"] = args.out_dir
     ckg = OntologyCKG.load(
-        DATA_ROOT / "go/go-plus-2025-10-10-elk.json",
-        DATA_ROOT / "complexes/goa_human.gaf.gz",
-        DATA_ROOT / "complexes/complexportal_9606.tsv",
-        DATA_ROOT / "omnipath/omnipath_interactions.tsv",
+        PATHS.go_plus_2025,
+        PATHS.gaf,
+        PATHS.complex_portal,
+        PATHS.omnipath if PATHS.omnipath.exists() else None,
     )
     for ds in ("replogle_k562_essential", "replogle_rpe1_essential"):
         eval_dataset(ds, ckg)

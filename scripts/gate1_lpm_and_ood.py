@@ -31,11 +31,13 @@ from ckg_perturb.models import (
 from scripts.gate1_round2_goplus import extract_round2_blocks
 from scripts.gate1_round3_cosnorm import optimize_mkl_mse, combine_kernels, combine_inner_fold
 
-ROOT = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs")
-GAF = ROOT / "implementation/go_perturb/data/goa_human.gaf.gz"
-CPX = ROOT / "data/complexes/complexportal_9606.tsv"
-OMNI = ROOT / "data/omnipath_20261027/omnipath_interactions.tsv"
-GO_PLUS_2025 = ROOT / "data/go/go-plus-2025-10-10-elk.json"
+from ckg_perturb.config import get_paths
+
+PATHS = get_paths()
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
+GO_PLUS_2025 = PATHS.go_plus_2025
 OUT_DIR = Path(__file__).resolve().parent.parent / "results"
 
 

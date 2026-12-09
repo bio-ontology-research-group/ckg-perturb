@@ -15,10 +15,12 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
-ROOT = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs")
-GEARS_DIR = ROOT / "data/gears_pert_data"
-PERT_DIR = ROOT / "data/perturbseq"
-NADIG_DIR = ROOT / "src/nmi_applications/goal_20261027/perturbseq/part2_external/inputs/external_profiles"
+from ckg_perturb.config import get_paths
+
+_PATHS = get_paths()
+GEARS_DIR = _PATHS.gears_dir
+PERT_DIR = _PATHS.perturbseq_dir
+NADIG_DIR = _PATHS.nadig_dir
 
 
 @dataclass

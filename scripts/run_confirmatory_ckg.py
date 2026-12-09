@@ -26,35 +26,16 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PKG_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(PKG_DIR))
 
-ORIX_BASE = Path("/mnt/data/u/hohndor/ckg_perturb")
-LOCAL_BASE = Path("/home/leechuck/Documents/papers/causal-knowledge-graphs")
-ON_ORIX = ORIX_BASE.exists() and not (LOCAL_BASE / "data/go/go-plus-2025-10-10-elk.json").exists()
+from ckg_perturb.config import get_paths
 
-if ON_ORIX:
-    DATA_ROOT = ORIX_BASE / "data"
-    GO_PLUS_2025 = DATA_ROOT / "go/go-plus-2025-10-10-elk.json"
-    GO_PLUS_2023 = DATA_ROOT / "go/go-plus-2023-11-15-elk.json"
-    GAF = DATA_ROOT / "complexes/goa_human.gaf.gz"
-    CPX = DATA_ROOT / "complexes/complexportal_9606.tsv"
-    OMNI = DATA_ROOT / "omnipath/omnipath_interactions.tsv"
-    STRING_PARQUET = ORIX_BASE / "repos/TxPert/data/graphs/string/v11.5.parquet"
-    DEFAULT_OUT = ORIX_BASE / "results/confirmatory"
-else:
-    DATA_ROOT = LOCAL_BASE / "data"
-    GO_PLUS_2025 = DATA_ROOT / "go/go-plus-2025-10-10-elk.json"
-    GO_PLUS_2023 = DATA_ROOT / "go/go-plus-2023-11-15-elk.json"
-    GAF = LOCAL_BASE / "implementation/go_perturb/data/goa_human.gaf.gz"
-    CPX = DATA_ROOT / "complexes/complexportal_9606.tsv"
-    OMNI = DATA_ROOT / "omnipath_20261027/omnipath_interactions.tsv"
-    STRING_PARQUET = LOCAL_BASE / "literature/ismb_2027_perturb/repos/TxPert/data/graphs/string/v11.5.parquet"
-    DEFAULT_OUT = PKG_DIR / "results/confirmatory"
-
-import ckg_perturb.datasets as ds_mod
-
-if ON_ORIX:
-    ds_mod.GEARS_DIR = DATA_ROOT / "gears_pert_data"
-    ds_mod.PERT_DIR = DATA_ROOT / "perturbseq"
-    ds_mod.NADIG_DIR = DATA_ROOT / "nadig"
+PATHS = get_paths()
+GO_PLUS_2025 = PATHS.go_plus_2025
+GO_PLUS_2023 = PATHS.go_plus_2023
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
+STRING_PARQUET = PATHS.string_parquet
+DEFAULT_OUT = PATHS.results_dir / "confirmatory"
 
 from ckg_perturb.ontology import OntologyCKG, CKG_V1_BLOCKS, GO_OBO_V1_BLOCKS
 from ckg_perturb.datasets import (

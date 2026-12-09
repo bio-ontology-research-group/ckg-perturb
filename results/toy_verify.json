@@ -649,7 +649,7 @@
     "planted1_corrupted_signs_caught": true,
     "planted2_conflict_abstention_caught": true,
     "planted3_complex_agreement_true": 0.48473583450263735,
-    "planted3_complex_agreement_shuffled": 0.0074839040660105135,
+    "planted3_complex_agreement_shuffled": 0.007483904066010512,
     "planted3_caught": true,
     "planted4_goplus_bridge_ablation_caught": true
   }
