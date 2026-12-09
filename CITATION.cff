@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "CKG-Pert: Ontology-typed causal knowledge graphs from GO-Plus definitions advance unseen genetic perturbation prediction"
+title: "Ontology-typed causal knowledge graphs for perturbation prediction"
 message: "If you use CKG-Pert or its confirmatory Perturb-seq benchmarks, please cite this repository and associated manuscript."
 type: software
 authors:

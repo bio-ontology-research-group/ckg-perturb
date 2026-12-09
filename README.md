@@ -34,7 +34,7 @@ flowchart LR
 
 ## Confirmatory Benchmark Highlights
 
-All results follow the pre-committed [CONFIRMATORY_CONTRACT.json](CONFIRMATORY_CONTRACT.json) (frozen at commit `25e1615` before touching any confirmatory test split). Each cell shows perturbation-specific residual correlation $r_{\mathrm{sys}}$ ($\uparrow$) and top-20 DE MSE (`top20_mse`, $\downarrow$ in parentheses). Nadig HepG2 and Jurkat enforce strict pre-May-2024 GO-Plus (`2023-11-15`) and GAF (`<= 2023-12-31`) temporal cutoffs.
+All results follow the pre-committed [CONFIRMATORY_CONTRACT.json](CONFIRMATORY_CONTRACT.json) (frozen at commit `25e1615` before touching any confirmatory test split). Each cell shows perturbation-specific residual correlation $r_{\mathrm{sys}}$ ($\uparrow$) and top-20 DE MSE (`top20_mse`, $\downarrow$ in parentheses). Bold marks the best value per column among standalone models (upper rows) and among plug-in or fused models (lower rows). Nadig HepG2 and Jurkat enforce strict pre-May-2024 GO-Plus (`2023-11-15`) and GAF (`<= 2023-12-31`) temporal cutoffs.
 
 | Model | K562 ess ($n=544$) | RPE1 ess ($n=768$) | HepG2 ($n=2{,}160$) | Jurkat ($n=2{,}270$) | K562 GWPS ($n=3{,}646$) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -52,11 +52,11 @@ All results follow the pre-committed [CONFIRMATORY_CONTRACT.json](CONFIRMATORY_C
 | PertAdapt (GB.Cell-3M, GO) | 0.386 (0.164) | 0.227 (0.289) | 0.261 (0.181) | 0.230 (0.152) | -- |
 | PertAdapt (GB.Cell-3M, CKG + do) | 0.448 (0.138) | 0.321 (0.266) | 0.285 (0.169) | 0.270 (0.137) | -- |
 | PRESAGE NN (Knowledge 35) | 0.470 (0.132) | 0.386 (0.233) | 0.360 (0.153) | 0.304 (0.131) | 0.228 (0.067) |
-| PRESAGE NN (Full 40) | 0.506 (0.126) | 0.445 (0.214) | 0.395 (0.144) | 0.342 (0.126) | 0.270 (0.063) |
-| **CKG-Pert (standalone, GO-Plus + Complex Portal only)** | **0.542 (0.107)** | **0.440 (0.211)** | **0.401 (0.140)** | **0.365 (0.120)** | **0.300 (0.058)** |
+| PRESAGE NN (Full 40) | 0.506 (0.126) | **0.445** (0.214) | 0.395 (0.144) | 0.342 (0.126) | 0.270 (0.063) |
+| CKG-Pert (standalone) | **0.542** **(0.107)** | 0.440 **(0.211)** | **0.401** **(0.140)** | **0.365** **(0.120)** | **0.300** **(0.058)** |
 | PRESAGE NN (Full 40 + CKG + do) | 0.542 (0.104) | 0.466 (0.210) | 0.420 (0.130) | 0.371 (0.111) | 0.296 (0.057) |
 | STRING + CKG-Pert | 0.569 (0.101) | 0.459 (0.201) | 0.419 (0.133) | 0.374 (0.113) | 0.308 (0.057) |
-| Cross-screen (Track B) + CKG-Pert | 0.630 (0.079) | 0.555 (0.167) | 0.547 (0.100) | 0.509 (0.084) | 0.374 (0.050) |
+| Cross-screen (Track B) + CKG-Pert | **0.630** **(0.079)** | **0.555** **(0.167)** | **0.547** **(0.100)** | **0.509** **(0.084)** | **0.374** **(0.050)** |
 
 On the zero-leakage complex-held-out out-of-distribution split (`GWPS CPX-OOD`, $n=3{,}646$, 0 shared complex mates between train and test), standalone **CKG-Pert** reaches **$r_{\mathrm{sys}} = 0.249$** vs `0.199` for identical-fact `Flat+VI`, `0.185` for untyped GO, and `0.024` for curveball-shuffled controls. Full paired confidence intervals and Holm-Bonferroni significance tables are in [docs/confirmatory_results.md](docs/confirmatory_results.md) and [results/confirmatory/MASTER_CONFIRMATORY_REPORT.md](results/confirmatory/MASTER_CONFIRMATORY_REPORT.md).
 
@@ -208,7 +208,7 @@ If you use `CKG-Pert` or its confirmatory Perturb-seq benchmarks, please cite th
 ```bibtex
 @software{hoehndorf2026ckgperturb,
   author  = {Hoehndorf, Robert},
-  title   = {{CKG-Pert}: ontology-typed causal knowledge graphs from {GO-Plus} definitions advance unseen genetic perturbation prediction},
+  title   = {Ontology-typed causal knowledge graphs for perturbation prediction},
   year    = {2026},
   url     = {https://github.com/bio-ontology-research-group/ckg-perturb},
   license = {MIT}

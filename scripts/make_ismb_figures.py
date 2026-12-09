@@ -172,7 +172,7 @@ def make_fig1_method():
     box(axB, 4.00, 0.55, 3.25, 1.30,
         "Pruned on development splits\n"
         "Readout smoothing, steady-state\n"
-        "$-1$ sign flip, CosNorm, OmniPath",
+        "$-1$ sign flip, cosine renorm., OmniPath",
         fc="#FAFAFA", ec=C_GRAY, lw=0.8, fs=5.9, tc=C_GRAY)
 
     # Block 3a: Standalone CKG-Pert (x=7.85..14.10, top)
@@ -220,7 +220,7 @@ def make_fig2_sota(master: dict):
         ("PertAdapt_GO_untyped", "PertAdapt (GB.Cell)", "#882255"),
         ("NN_PRESAGE_Knowledge_35", "PRESAGE NN (K35)", C_ORANGE),
         ("NN_PRESAGE_Full_40", "PRESAGE NN (F40)", "#A63603"),
-        ("ckg_pert", "CKG-Pert (ours)", C_BLUE),
+        ("ckg_pert", "CKG-Pert", C_BLUE),
         ("NN_PRESAGE_Full_40_plus_CKG_selfDO", "PRESAGE F40+CKG+do", C_TEAL),
     ]
     y_pos = np.arange(len(model_specs))
@@ -237,15 +237,18 @@ def make_fig2_sota(master: dict):
                 vals.append(np.nan)
                 colors.append("#FFFFFF")
 
+        valid_rounded = [round(v, 3) for v in vals if not np.isnan(v)]
+        best_rounded = max(valid_rounded) if valid_rounded else np.nan
+
         for yi, (v, col, (mkey, _, _)) in enumerate(zip(vals, colors, model_specs)):
             if np.isnan(v):
                 ax.text(0.02, yi, "n/a", va="center", ha="left", fontsize=5.8, color=C_GRAY, style="italic")
                 continue
-            edge = C_DARK if mkey in ("ckg_pert", "NN_PRESAGE_Full_40_plus_CKG_selfDO") else "none"
-            lw = 0.8 if edge != "none" else 0.0
-            ax.barh(yi, v, height=0.72, color=col, edgecolor=edge, linewidth=lw, zorder=3)
+            is_best = round(v, 3) >= best_rounded - 1e-9
+            ax.barh(yi, v, height=0.72, color=col, edgecolor=C_DARK if is_best else "none",
+                    linewidth=0.75 if is_best else 0.0, zorder=3)
             ax.text(v + 0.012, yi, f"{v:.3f}", va="center", ha="left", fontsize=6.1,
-                    fontweight="bold" if mkey in ("ckg_pert", "NN_PRESAGE_Full_40_plus_CKG_selfDO") else "normal",
+                    fontweight="bold" if is_best else "normal",
                     color=C_DARK)
 
         # Reference vertical line at CKG-Pert
@@ -259,10 +262,6 @@ def make_fig2_sota(master: dict):
 
     axes[0].set_yticks(y_pos)
     axes[0].set_yticklabels([ml for _, ml, _ in model_specs], fontsize=6.9)
-    # Bold our method labels
-    for tick, (mkey, _, _) in zip(axes[0].get_yticklabels(), model_specs):
-        if mkey in ("ckg_pert", "NN_PRESAGE_Full_40_plus_CKG_selfDO"):
-            tick.set_fontweight("bold")
     axes[0].invert_yaxis()
 
     plt.tight_layout(w_pad=0.85)
@@ -314,19 +313,19 @@ def make_fig3_ablations_ood(master: dict):
     ax.legend(frameon=False, fontsize=5.5, ncol=2, loc="upper left", columnspacing=0.5, handletextpad=0.35, handlelength=1.2)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 
-    # --- Panel B: Non-complex stratum (noCPX) + Complex-Held-Out OOD ---
+    # --- Panel B: Non-complex strata + Complex-Held-Out OOD ---
     ax = axes[1]
     ood_ds = [
-        ("replogle_k562_essential", "K562 noCPX", "no_cpx"),
-        ("replogle_rpe1_essential", "RPE1 noCPX", "no_cpx"),
-        ("nadig_hepg2", "HepG2 noCPX", "no_cpx"),
-        ("nadig_jurkat", "Jurkat noCPX", "no_cpx"),
-        ("replogle_k562_gwps", "GWPS noCPX", "no_cpx"),
+        ("replogle_k562_essential", "K562 ess", "no_cpx"),
+        ("replogle_rpe1_essential", "RPE1 ess", "no_cpx"),
+        ("nadig_hepg2", "HepG2", "no_cpx"),
+        ("nadig_jurkat", "Jurkat", "no_cpx"),
+        ("replogle_k562_gwps", "GWPS", "no_cpx"),
         ("replogle_k562_gwps_cpx_ood", "GWPS OOD", "all"),
     ]
     bars = [
         ("untyped_go_krr", "Untyped GO", C_LGRAY),
-        ("flat_goplus_vi", "Flat+VI", C_SKY),
+        ("flat_goplus_vi", "Flat + VI", C_SKY),
         ("mkl_go_obo_vi", "MKL go.obo", C_GOLD),
         ("ckg_pert_no_selfdo", "CKG-Pert (no do)", C_TEAL),
     ]
@@ -337,10 +336,10 @@ def make_fig3_ablations_ood(master: dict):
         ax.bar(x2 + (idx - 1.5) * w2, vals, width=w2 * 0.92, color=col, label=mlbl, zorder=3)
     ax.axvline(4.5, color=C_GRAY, ls="--", lw=0.8)
     ax.set_xticks(x2)
-    ax.set_xticklabels([lbl for _, lbl, _ in ood_ds], rotation=28, ha="right", fontsize=6.3)
+    ax.set_xticklabels([lbl for _, lbl, _ in ood_ds], rotation=28, ha="right", fontsize=6.5)
     ax.set_ylabel("$r_{\\mathrm{sys}}$")
     ax.set_ylim(0.0, 0.47)
-    ax.set_title("b  No-complex & OOD (0 mates)", loc="left", fontsize=7.9, pad=6)
+    ax.set_title("b  Non-complex strata & OOD", loc="left", fontsize=7.9, pad=6)
     ax.legend(frameon=False, fontsize=5.5, ncol=2, loc="upper right", columnspacing=0.5, handletextpad=0.3, handlelength=1.2)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 
@@ -441,7 +440,7 @@ def make_fig4_plugin_sota(master: dict):
     ax.set_xticks(x)
     ax.set_xticklabels([DS_COMPACT[d] for d in ds5], rotation=26, ha="right", fontsize=6.6)
     ax.set_ylabel("$r_{\\mathrm{sys}}$")
-    ax.set_ylim(0.20, 0.65)
+    ax.set_ylim(0.0, 0.68)
     ax.set_title("b  PRESAGE NN (15/15)", loc="left", fontsize=7.9, pad=6)
     ax.legend(frameon=False, fontsize=5.7, ncol=2, loc="upper right", columnspacing=0.6, handletextpad=0.3)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
