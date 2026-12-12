@@ -1,0 +1,53 @@
+{
+  "contract_version": "1.3.0-prospective-hct116",
+  "created_utc": "2026-12-12T19:05:00Z",
+  "purpose": "Pre-registered single-shot prospective holdout evaluation on PIE X-Atlas/Orion HCT116 CRISPRi Perturb-seq (8,987 targets; 609 targets across 94 full-graph Complex Portal clusters with >=2 training partners). Contract and script committed and tagged v1.3.0-pre-hct116 BEFORE inspecting or scoring any HCT116 outcome row in delta_p.npy.",
+  "provenance_disclosure": "HCT116 rows reside in the previously downloaded arcinstitute/PIE_x_atlas_orion/preprocessed/delta_p.npy archive alongside HEK293T. Only target-gene metadata (meta.json, ctx_ids.npy, pert_ids.npy) was inspected prior to this contract to estimate complex-stratum power (609 targets across 94 clusters); no HCT116 expression or outcome array was read or evaluated before tagging v1.3.0-pre-hct116.",
+  "upstream_selection": "PIE pie process knockdown filter (ArcInstitute/pie configs/process.yaml & process/dataset/orion.yaml; cell-load 0.10.4 port): perturbations with mean residual target expression < 0.30 of non-targeting control, cells with residual target expression < 0.50, perturbations retaining >= 30 cells, genes at >= 5.0 CPM. No further outcome filter is applied by our evaluation.",
+  "dataset": {
+    "name": "orion_hct116",
+    "source": "arcinstitute/PIE_x_atlas_orion (Huang et al., 2025; Verma et al., 2026)",
+    "context": "hct116",
+    "cellosaurus": "CVCL_0291",
+    "n_targets": 8987,
+    "expected_has_cpx_targets": 609,
+    "expected_has_cpx_clusters": 94,
+    "expected_total_clusters": 7980,
+    "outcome_filtering": "none beyond upstream PIE knockdown filter (all 8,987 HCT116 targets retained)",
+    "readout_selection": "top 1,000 most highly expressed control genes from ctrl_means[hct116]",
+    "cv_folds": 5,
+    "cv_seed": 20261212
+  },
+  "knowledge_cutoffs": {
+    "go_plus": "go-plus-2023-11-15-elk.json (pre-2024)",
+    "gaf_date_cutoff": "20231231 (pre-2024)",
+    "complex_portal": "complexportal_9606.tsv (pinned snapshot, undated)",
+    "presage_cache": "Zenodo 15587986 (pinned snapshot, undated)"
+  },
+  "clustering": "Full-graph Complex Portal connected components computed over all retained Complex Portal memberships (singleton clusters for genes outside Complex Portal)",
+  "bootstrap_draws": 5000,
+  "permutation_draws": 10000,
+  "primary_endpoint": "r_sys",
+  "secondary_endpoints": ["r_sys20", "r_delta", "l2", "centroid_acc", "retrieval", "top20_mse"],
+  "primary_contrasts": [
+    {"id": "H1", "model_a": "cpx_vs_rest_2block_idf_selfDO", "model_b": "untyped_go_krr_selfDO", "stratum": "all", "metric": "r_sys", "description": "2-block Complex | flat GO (IDF-only, +shift) vs Untyped GO KRR (+shift)"},
+    {"id": "H2", "model_a": "cpx_vs_rest_2block_idf_selfDO", "model_b": "flat_concat_idf_selfDO", "stratum": "all", "metric": "r_sys", "description": "2-block Complex | flat GO (IDF-only, +shift) vs flat concat GO-Plus (IDF-only, +shift)"},
+    {"id": "H3", "model_a": "cpx_vs_rest_2block_idf_selfDO", "model_b": "KRR_PRESAGE_Full_40_selfDO", "stratum": "has_cpx", "metric": "r_sys", "description": "2-block Complex | flat GO (IDF-only, +shift) vs unweighted 40-source PRESAGE KRR (+shift) on >=2 Complex Portal training-partner stratum (n=609, 94 clusters)"},
+    {"id": "H4", "model_a": "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "model_b": "KRR_PRESAGE_F40_TierMKL_selfDO", "stratum": "all", "metric": "r_sys", "description": "Source-weighted PRESAGE F40 Tier-MKL + Complex Portal (+shift) vs PRESAGE F40 Tier-MKL (+shift)"},
+    {"id": "H5", "model_a": "KRR_PRESAGE_F40_TierMKL_plus_CpxGO_selfDO", "model_b": "KRR_PRESAGE_F40_TierMKL_selfDO", "stratum": "all", "metric": "r_sys", "description": "Source-weighted PRESAGE F40 Tier-MKL + Complex | flat GO (+shift) vs PRESAGE F40 Tier-MKL (+shift)"},
+    {"id": "H6", "model_a": "KRR_PRESAGE_Full_40_plus_2blk_selfDO", "model_b": "KRR_PRESAGE_Full_40_selfDO", "stratum": "all", "metric": "r_sys", "description": "Unweighted 40-source PRESAGE KRR + 2-block Complex | flat GO (+shift) vs unweighted 40-source PRESAGE KRR (+shift)"},
+    {"id": "H7", "model_a": "ckg_pert", "model_b": "cpx_vs_rest_2block_vi_selfDO", "stratum": "all", "metric": "r_sys", "description": "7-block CKG-Pert (+shift) vs 2-block Complex | flat GO (residual-weighted, +shift)"},
+    {"id": "H8", "model_a": "ckg_pert_no_selfdo", "model_b": "mkl_go_edge_only_vi", "stratum": "all", "metric": "r_sys", "description": "GO-Plus logical definitions vs edge-only GO-Plus without logical definitions (no shift)"}
+  ],
+  "secondary_contrasts": [
+    {"id": "S1", "model_a": "cpx_vs_rest_2block_vi_selfDO", "model_b": "cpx_vs_rest_2block_idf_selfDO", "stratum": "all", "metric": "r_sys", "description": "Residual-agreement weighting vs IDF-only on 2-block Complex | flat GO (+shift)"},
+    {"id": "S2", "model_a": "KRR_PRESAGE_F40_plus_MSigDBGO_selfDO", "model_b": "KRR_PRESAGE_Full_40_selfDO", "stratum": "all", "metric": "r_sys", "description": "PRESAGE F40 + MSigDB GO 0.5/0.5 (zero new sources) vs unweighted F40 (+shift)"},
+    {"id": "S3", "model_a": "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "model_b": "KRR_PRESAGE_Full_40_selfDO", "stratum": "all", "metric": "r_sys", "description": "Unweighted 40-source PRESAGE KRR + 5-block CKG (+shift) vs unweighted F40 (+shift)"},
+    {"id": "S4", "model_a": "cpx_vs_rest_2block_vi_selfDO", "model_b": "KRR_PRESAGE_Full_40_selfDO", "stratum": "has_cpx", "metric": "r_sys", "description": "2-block Complex | flat GO (residual-weighted, +shift) vs unweighted F40 (+shift) on >=2 complex-partner stratum"},
+    {"id": "S5", "model_a": "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "model_b": "KRR_PRESAGE_F40_TierMKL_selfDO", "stratum": "all", "metric": "r_sys", "description": "Source-weighted PRESAGE F40 Tier-MKL + IDF-only Complex Portal (+shift) vs PRESAGE F40 Tier-MKL (+shift)"}
+  ],
+  "stratified_subanalyses": [
+    "has_cpx: test perturbations sharing >= 2 Complex Portal partners in the training fold (n=609, 94 full-graph clusters)",
+    "no_cpx: complementary test perturbations lacking 2 Complex Portal partners in any complex in the training fold (n=8,378)"
+  ]
+}

@@ -592,3 +592,31 @@ def test_orion_registered_family_matches_contract():
             assert set(m["orion_registered_p1_p8_map"].values()) == {f"P{i}" for i in range(1, 9)}
             assert "H3k_CKG_vs_PRESAGE_KRR_K35DO_rsys" in m["orion_registered_p1_p8_map"]
             assert "H2b_VI_vs_noVI_rsys" not in m["orion_registered_p1_p8_map"]
+
+
+def test_hct116_contract_integrity():
+    import hashlib
+    import importlib.util
+    import json
+
+    sha_file = REPO_ROOT / "PROSPECTIVE_HCT116_CONTRACT.sha256"
+    assert sha_file.exists()
+    for line in sha_file.read_text().splitlines():
+        if not line.strip():
+            continue
+        expected_hash, rel_name = line.split()
+        actual_hash = hashlib.sha256((REPO_ROOT / rel_name).read_bytes()).hexdigest()
+        assert actual_hash == expected_hash, f"Digest mismatch for {rel_name}"
+
+    spec = importlib.util.spec_from_file_location(
+        "run_hct116_prospective", REPO_ROOT / "scripts" / "run_hct116_prospective.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    contract = mod.load_hct116_contract()
+    assert contract["dataset"]["context"] == "hct116"
+    assert contract["dataset"]["n_targets"] == 8987
+    assert len(contract["primary_contrasts"]) == 8
+    assert len(contract["secondary_contrasts"]) == 5
+    assert {c["id"] for c in contract["primary_contrasts"]} == {f"H{i}" for i in range(1, 9)}
+    assert {c["id"] for c in contract["secondary_contrasts"]} == {f"S{i}" for i in range(1, 6)}
