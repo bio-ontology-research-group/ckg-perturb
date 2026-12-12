@@ -1,11 +1,11 @@
-"""Ontology-typed Causal Knowledge Graph (Definition 1) built from GO-Plus OWL
-logical definitions, Complex Portal, and optional OmniPath signed protein interactions.
+"""Ontology-typed knowledge graph built from GO-Plus OWL logical definitions,
+Complex Portal, and optional OmniPath signed protein interactions.
 
-Separates relations into the three semantic classes of the CKG framework:
-  1. Constitutive & definitional bridges (cost 0 / structural, hold under intervention):
+Separates relations into three semantic classes:
+  1. Constitutive & definitional bridges:
      - Complex Portal subunits -> macromolecular complex
      - part_of (BFO_0000050), occurs_in (BFO_0000066), has_part (BFO_0000051)
-     - GO-Plus EquivalentClasses BP<->CC<->MF bridges (absent from go.obo!):
+     - GO-Plus EquivalentClasses BP<->CC<->MF bridges:
        results_in_assembly_of (RO_0002588), results_in_organization_of (RO_0002592),
        results_in_disassembly_of (RO_0002590), capable_of (RO_0002215),
        capable_of_part_of (RO_0002216), has_primary_input[GO] (RO_0004009),
@@ -13,10 +13,10 @@ Separates relations into the three semantic classes of the CKG framework:
        results_in_transport_across (RO_0002342), results_in_transport_along (RO_0002341)
      - GO-Plus cross-ontology external definitions (ChEBI, PR, CL, UBERON, SO) +
        has_participant (RO_0000057) + ChEBI has_role (RO_0000087)
-  2. Disjunctive taxonomic definitions (is_a):
+  2. Taxonomic subsumptions (is_a):
      - GO-to-GO is_a hierarchy (excluding owl#Thing)
      - External ontology is_a hierarchy (ChEBI/PR/CL/UBERON)
-  3. Signed causal mechanisms (cost 1, replaced by intervention do(g down)):
+  3. Directed regulatory mechanisms:
      - positively_regulates (RO_0002213, +1), directly_positively_regulates (RO_0002629, +1)
      - negatively_regulates (RO_0002212, -1), directly_negatively_regulates (RO_0002630, -1)
      - GO-Plus structural bridges (assembly/organization/capable_of/GO-input -> +1)
@@ -396,7 +396,7 @@ class OntologyCKG:
         max_mech_steps: int = 1,
         include_goplus: bool = True,
     ) -> Tuple[Dict[str, int], Set[str]]:
-        """Theorem 2 (Early-response sign calculus) on Ontology CKG for do(gene down).
+        """Early-response qualitative sign propagation on the ontology graph for gene knockdown.
 
         Definitions (complex membership, direct functional involvement, part_of)
         cost 0 steps and carry change immediately (-1 under knockdown).

@@ -1,10 +1,11 @@
 """Compile all Perturb-seq benchmark results across CKG-Pert, surgical ablations,
-GEARS, scGPT, two-sided LPM, GenePert, 5-head GATPool PRESAGE (NN & leak-free KRR),
-TxPert (Exphormer-MG), PertAdapt (GB.Cell-3M), and prospective X-Atlas/Orion HEK293T.
+GEARS, scGPT, two-sided LPM, GenePert, dense GO-Plus SVD embeddings, 5-head GATPool
+PRESAGE (NN & leak-free KRR), TxPert (Exphormer-MG), PertAdapt (GB.Cell-3M), and
+prospective single-shot X-Atlas/Orion HEK293T.
 
 Uses Complex Portal connected-component cluster inference across all screens,
-per-seed paired delta standard deviations for neural architectures, and global
-Holm-Bonferroni correction across the declared primary test family.
+per-seed paired delta standard deviations for neural architectures, and Holm-Bonferroni
+correction across declared primary contrast families.
 """
 from __future__ import annotations
 
@@ -19,7 +20,9 @@ PKG_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PKG_DIR))
 
 from ckg_perturb.config import get_paths
-from ckg_perturb.metrics import paired_gene_bootstrap, paired_gene_signflip_p, holm_bonferroni
+from ckg_perturb.metrics import holm_bonferroni, paired_gene_bootstrap, paired_gene_signflip_p
+from ckg_perturb.models import compute_complex_component_ids
+from ckg_perturb.ontology import OntologyCKG
 
 PATHS = get_paths()
 CONF_DIR = PATHS.results_dir / "confirmatory"
@@ -33,7 +36,9 @@ MAIN_DATASETS = [
     "nadig_jurkat",
     "replogle_k562_gwps",
 ]
-ALL_DATASETS = MAIN_DATASETS + ["replogle_k562_gwps_cpx_ood"]
+PROSPECTIVE_DATASETS = ["orion_hek293t"]
+PRIMARY_TABLE_DATASETS = MAIN_DATASETS + PROSPECTIVE_DATASETS
+ALL_DATASETS = MAIN_DATASETS + ["replogle_k562_gwps_cpx_ood"] + PROSPECTIVE_DATASETS
 PERTADAPT_DATASETS = [
     "replogle_k562_essential",
     "replogle_rpe1_essential",
@@ -49,11 +54,57 @@ DS_SHORT = {
     "nadig_jurkat": "Jurkat",
     "replogle_k562_gwps": "GWPS",
     "replogle_k562_gwps_cpx_ood": "GWPSOOD",
+    "orion_hek293t": "Orion",
 }
 
 
-def load_all_models_for_dataset(ds: str):
+def load_complex_graph() -> Tuple[Dict[str, set], Dict[str, set]]:
+    """Parse Complex Portal TSV once for consistent component clustering across all screens."""
+    gene_complexes: Dict[str, set] = {}
+    complex_members: Dict[str, set] = {}
+    cpx_path = PATHS.complex_portal
+    if not cpx_path.exists():
+        return gene_complexes, complex_members
+    ckg = OntologyCKG.load(PATHS.go_plus_2025, PATHS.gaf, cpx_path, include_ldefs=False)
+    return ckg.gene_complexes, ckg.complex_members
+
+
+def load_all_models_for_dataset(ds: str, gene_cpx: Dict[str, set], cpx_mem: Dict[str, set]):
     """Load and verify exact 1-to-1 perturbation alignment across all available model files."""
+    if ds == "orion_hek293t":
+        p = CONF_DIR / "orion_prospective_hek293t_per_pert.npz"
+        jp = CONF_DIR / "orion_prospective_hek293t.json"
+        z = np.load(p, allow_pickle=True)
+        genes = [str(g) for g in z["eval_genes"].tolist()]
+        fold_ids = z["fold_ids"]
+        no_cpx = z["no_cpx_mask"].astype(bool)
+        has_cpx = ~no_cpx
+        untouched = np.ones(len(genes), dtype=bool)
+        clusters = [str(c) for c in z["component_ids"].tolist()]
+        models: Dict[str, Dict[str, np.ndarray]] = {}
+        for k in z.files:
+            if "__" not in k:
+                continue
+            vname, mk = k.rsplit("__", 1)
+            if mk in METRIC_KEYS:
+                models.setdefault(vname, {})[mk] = z[k].astype(np.float64)
+        # Alias mkl_go_edge_only_vi -> mkl_go_obo_true_vi for uniform contrast table indexing
+        if "mkl_go_edge_only_vi" in models and "mkl_go_obo_true_vi" not in models:
+            models["mkl_go_obo_true_vi"] = models["mkl_go_edge_only_vi"]
+        if "mkl_go_edge_only_vi_selfDO" in models and "mkl_go_obo_true_vi_selfDO" not in models:
+            models["mkl_go_obo_true_vi_selfDO"] = models["mkl_go_edge_only_vi_selfDO"]
+        return {
+            "genes": genes,
+            "clusters": clusters,
+            "fold_ids": fold_ids,
+            "no_cpx": no_cpx,
+            "has_cpx": has_cpx,
+            "untouched": untouched,
+            "models": models,
+            "seed_models": {},
+            "meta": {"orion": json.loads(jp.read_text())} if jp.exists() else {},
+        }
+
     ckg_npz = np.load(CONF_DIR / f"ckg_confirmatory_{ds}_per_pert.npz", allow_pickle=True)
     ckg_json = json.loads((CONF_DIR / f"ckg_confirmatory_{ds}.json").read_text())
     genes = [str(g) for g in ckg_npz["genes"].tolist()]
@@ -61,26 +112,30 @@ def load_all_models_for_dataset(ds: str):
     no_cpx = ckg_npz["no_cpx_mask"].astype(bool)
     has_cpx = ckg_npz["has_cpx_mask"].astype(bool) if "has_cpx_mask" in ckg_npz.files else (~no_cpx)
     untouched = ckg_npz["untouched_mask"].astype(bool) if "untouched_mask" in ckg_npz.files else (fold_ids == 0)
-    comp_ids = (
-        [str(c) for c in ckg_npz["component_ids"].tolist()]
-        if "component_ids" in ckg_npz.files
-        else genes
-    )
-    # Use Complex Portal connected-component clusters on CPX-OOD (R1.16), gene clusters elsewhere
-    clusters = comp_ids if ds == "replogle_k562_gwps_cpx_ood" else genes
+
+    # Complex Portal connected-component clusters across ALL screens (R2.12)
+    supp_p = CONF_DIR / f"ckg_supp_controls_{ds}_per_pert.npz"
+    if ds == "replogle_k562_gwps_cpx_ood" and "component_ids" in ckg_npz.files:
+        clusters = [str(c) for c in ckg_npz["component_ids"].tolist()]
+    elif supp_p.exists():
+        sz = np.load(supp_p, allow_pickle=True)
+        clusters = [str(c) for c in sz["component_ids"].tolist()] if "component_ids" in sz.files else compute_complex_component_ids(genes, gene_cpx, cpx_mem)
+    else:
+        clusters = compute_complex_component_ids(genes, gene_cpx, cpx_mem)
 
     models: Dict[str, Dict[str, np.ndarray]] = {}
     seed_models: Dict[str, Dict[int, Dict[str, np.ndarray]]] = {}
     meta: Dict[str, dict] = {"ckg": ckg_json}
 
-    def ingest_npz(path: Path):
+    def ingest_npz(path: Path, gene_key: str = "genes", check_nocpx: bool = True):
         if not path.exists():
             return
         z = np.load(path, allow_pickle=True)
-        g2 = [str(g) for g in z["genes"].tolist()]
+        g2 = [str(g) for g in z[gene_key].tolist()]
         assert g2 == genes, f"Gene mismatch in {path.name}: len {len(g2)} vs {len(genes)}"
         assert np.array_equal(z["fold_ids"], fold_ids), f"Fold ID mismatch in {path.name}"
-        assert np.array_equal(z["no_cpx_mask"].astype(bool), no_cpx), f"no_cpx mismatch in {path.name}"
+        if check_nocpx and "no_cpx_mask" in z.files:
+            assert np.array_equal(z["no_cpx_mask"].astype(bool), no_cpx), f"no_cpx mismatch in {path.name}"
         for k in z.files:
             if "__" not in k:
                 continue
@@ -98,6 +153,12 @@ def load_all_models_for_dataset(ds: str):
                 models.setdefault(vname, {})[mk] = z[k].astype(np.float64)
 
     ingest_npz(CONF_DIR / f"ckg_confirmatory_{ds}_per_pert.npz")
+    if supp_p.exists():
+        ingest_npz(supp_p, gene_key="eval_genes", check_nocpx=False)
+        sjp = CONF_DIR / f"ckg_supp_controls_{ds}.json"
+        if sjp.exists():
+            meta["supp"] = json.loads(sjp.read_text())
+
     for fname, tag in [
         (f"gears_scgpt_confirmatory_{ds}_per_pert.npz", "gears_scgpt"),
         (f"presage_krr_confirmatory_{ds}_per_pert.npz", "presage_krr"),
@@ -158,7 +219,6 @@ def paired_contrast(
         **boot,
         "p_raw": pval,
     }
-    # Compute per-seed paired deltas when at least one model has per-seed vectors (R1.16)
     sa = seed_models.get(model_a)
     sb = seed_models.get(model_b)
     if sa or sb:
@@ -184,15 +244,19 @@ def fmt_p(p: float) -> str:
 
 
 def main():
+    gene_cpx, cpx_mem = load_complex_graph()
     all_loaded = {}
     for ds in ALL_DATASETS:
-        p = CONF_DIR / f"ckg_confirmatory_{ds}_per_pert.npz"
+        if ds == "orion_hek293t":
+            p = CONF_DIR / "orion_prospective_hek293t_per_pert.npz"
+        else:
+            p = CONF_DIR / f"ckg_confirmatory_{ds}_per_pert.npz"
         if not p.exists():
             print(f"[SKIP] Missing {p}")
             continue
-        all_loaded[ds] = load_all_models_for_dataset(ds)
+        all_loaded[ds] = load_all_models_for_dataset(ds, gene_cpx, cpx_mem)
 
-    # 1. Summary matrix across every dataset, slice (all / untouched / no_cpx / has_cpx), and model
+    # 1. Summary matrix across every dataset, slice, and model
     summary_by_ds: Dict[str, Dict[str, dict]] = {}
     for ds, b in all_loaded.items():
         genes = b["genes"]
@@ -201,6 +265,8 @@ def main():
         has_cpx = b["has_cpx"]
         unt = b["untouched"]
         unt_genes = [g for g, u in zip(genes, unt) if u]
+        unt_no_cpx = unt & no_cpx
+        unt_has_cpx = unt & has_cpx
         summary_by_ds[ds] = {
             "_counts": {
                 "n_obs": len(genes),
@@ -208,6 +274,9 @@ def main():
                 "n_clusters": len(set(clusters)),
                 "n_untouched": int(unt.sum()),
                 "n_untouched_unique_genes": len(set(unt_genes)),
+                "n_untouched_clusters": len({c for c, u in zip(clusters, unt) if u}),
+                "n_untouched_no_cpx": int(unt_no_cpx.sum()),
+                "n_untouched_has_cpx": int(unt_has_cpx.sum()),
                 "n_no_cpx": int(no_cpx.sum()),
                 "n_has_cpx": int(has_cpx.sum()),
             }
@@ -218,6 +287,8 @@ def main():
                 "untouched": {mk: float(np.mean(md[mk][unt])) for mk in METRIC_KEYS} if unt.any() else {},
                 "no_cpx": {mk: float(np.mean(md[mk][no_cpx])) for mk in METRIC_KEYS} if no_cpx.any() else {},
                 "has_cpx": {mk: float(np.mean(md[mk][has_cpx])) for mk in METRIC_KEYS} if has_cpx.any() else {},
+                "untouched_no_cpx": {mk: float(np.mean(md[mk][unt_no_cpx])) for mk in METRIC_KEYS} if unt_no_cpx.any() else {},
+                "untouched_has_cpx": {mk: float(np.mean(md[mk][unt_has_cpx])) for mk in METRIC_KEYS} if unt_has_cpx.any() else {},
             }
             if mname in b["seed_models"]:
                 sm = b["seed_models"][mname]
@@ -232,35 +303,41 @@ def main():
                 }
             summary_by_ds[ds][mname] = entry
 
-    # 2. Exact Contract-to-Analysis Hypothesis Contrasts (H1-H5 primary + S1/E1-E2 surgical/exploratory)
-    # Tuple: (name, model_a, model_b, metric, stratum, ds_list, is_primary_contract_family)
+    # 2. Hypothesis & surgical contrast specifications
+    orig_6 = MAIN_DATASETS + ["replogle_k562_gwps_cpx_ood"]
+    all_7 = ALL_DATASETS
+    main_and_orion = PRIMARY_TABLE_DATASETS
+
     contrast_specs = [
-        # --- H1: Relation-typed CKG vs Untyped GO, Flat concat+VI, Random 7-group MKL, Complex-only ---
-        ("H1a_CKG_vs_UntypedGO_rsys", "ckg_pert", "untyped_go_krr", "r_sys", "all", ALL_DATASETS, True),
-        ("H1a_CKG_vs_UntypedGO_rsys20", "ckg_pert", "untyped_go_krr", "r_sys20", "all", ALL_DATASETS, True),
-        ("H1a_CKG_vs_UntypedGO_rdelta", "ckg_pert", "untyped_go_krr", "r_delta", "all", ALL_DATASETS, True),
-        ("H1a_CKG_vs_UntypedGO_l2", "ckg_pert", "untyped_go_krr", "l2", "all", ALL_DATASETS, True),
-        ("H1a_CKG_vs_UntypedGODO_rsys", "ckg_pert", "untyped_go_krr_selfDO", "r_sys", "all", ALL_DATASETS, False),
-        ("H1b_CKGnoDO_vs_FlatConcatVI_rsys", "ckg_pert_no_selfdo", "flat_concat_vi", "r_sys", "all", ALL_DATASETS, True),
-        ("H1b_CKGnoDO_vs_FlatConcatVI_rsys20", "ckg_pert_no_selfdo", "flat_concat_vi", "r_sys20", "all", ALL_DATASETS, True),
-        ("H1b_CKGnoDO_vs_FlatConcatVI_rdelta", "ckg_pert_no_selfdo", "flat_concat_vi", "r_delta", "all", ALL_DATASETS, True),
-        ("H1b_CKGnoDO_vs_FlatConcatVI_l2", "ckg_pert_no_selfdo", "flat_concat_vi", "l2", "all", ALL_DATASETS, True),
-        ("H1b_CKGnoDO_vs_FlatLegacyVI_rsys", "ckg_pert_no_selfdo", "flat_goplus_vi", "r_sys", "all", ALL_DATASETS, False),
-        ("S1a_CKGnoDO_vs_Rand7MKL_rsys", "ckg_pert_no_selfdo", "random_7group_mkl_vi", "r_sys", "all", ALL_DATASETS, False),
-        ("S1b_CKGnoDO_vs_BlockNormEq_rsys", "ckg_pert_no_selfdo", "flat_concat_blocknorm_equal", "r_sys", "all", ALL_DATASETS, False),
-        ("S1c_CKGnoDO_vs_ComplexOnly_rsys", "ckg_pert_no_selfdo", "complex_only_vi", "r_sys", "all", ALL_DATASETS, False),
-        ("S1d_CKGnoDO_vs_CpxDirectGO_rsys", "ckg_pert_no_selfdo", "cpx_plus_direct_go_vi", "r_sys", "all", ALL_DATASETS, False),
-        # --- H2: Mechanistic ablations (True go.obo without ldefs, VI weighting, explicit do(g down), top-1000 VI) ---
-        ("H2a_GOPlus_vs_TrueGOobo_rsys", "ckg_pert_no_selfdo", "mkl_go_obo_true_vi", "r_sys", "all", ALL_DATASETS, True),
-        ("H2a_GOPlus_vs_TrueGOobo_rsys20", "ckg_pert_no_selfdo", "mkl_go_obo_true_vi", "r_sys20", "all", ALL_DATASETS, True),
-        ("H2a_GOPlus_vs_TrueGOobo_noCPX", "ckg_pert_no_selfdo", "mkl_go_obo_true_vi", "r_sys", "no_cpx", ALL_DATASETS, False),
-        ("H2b_VI_vs_noVI_rsys", "ckg_pert_no_selfdo", "mkl_goplus_no_vi", "r_sys", "all", ALL_DATASETS, True),
-        ("H2b_VI_vs_noVI_rsys20", "ckg_pert_no_selfdo", "mkl_goplus_no_vi", "r_sys20", "all", ALL_DATASETS, True),
-        ("H2c_selfDO_gain_rsys", "ckg_pert", "ckg_pert_no_selfdo", "r_sys", "all", ALL_DATASETS, False),
-        ("H2c_selfDO_gain_rsys20", "ckg_pert", "ckg_pert_no_selfdo", "r_sys20", "all", ALL_DATASETS, False),
-        ("H2c_selfDO_gain_top20mse", "ckg_pert", "ckg_pert_no_selfdo", "top20_mse", "all", ALL_DATASETS, False),
-        ("S2a_Top1000VI_vs_FullVI_rsys", "ckg_pert_top1000", "ckg_pert", "r_sys", "all", ALL_DATASETS, False),
-        # --- H3: Standalone CKG-Pert vs published & faithful SOTA baselines ---
+        # --- H1: Relation-typed MKL vs Untyped GO, Flat concat, Random 7-group, 2-block ablations ---
+        ("H1a_CKG_vs_UntypedGO_rsys", "ckg_pert", "untyped_go_krr", "r_sys", "all", orig_6, True),
+        ("H1a_CKG_vs_UntypedGO_rsys20", "ckg_pert", "untyped_go_krr", "r_sys20", "all", orig_6, True),
+        ("H1a_CKG_vs_UntypedGO_rdelta", "ckg_pert", "untyped_go_krr", "r_delta", "all", orig_6, True),
+        ("H1a_CKG_vs_UntypedGO_l2", "ckg_pert", "untyped_go_krr", "l2", "all", orig_6, True),
+        ("H1a_CKG_vs_UntypedGODO_rsys", "ckg_pert", "untyped_go_krr_selfDO", "r_sys", "all", all_7, False),
+        ("H1b_CKGnoDO_vs_FlatConcatVI_rsys", "ckg_pert_no_selfdo", "flat_concat_vi", "r_sys", "all", all_7, True),
+        ("H1b_CKGnoDO_vs_FlatConcatVI_rsys20", "ckg_pert_no_selfdo", "flat_concat_vi", "r_sys20", "all", orig_6, True),
+        ("H1b_CKGnoDO_vs_FlatConcatVI_rdelta", "ckg_pert_no_selfdo", "flat_concat_vi", "r_delta", "all", orig_6, True),
+        ("H1b_CKGnoDO_vs_FlatConcatVI_l2", "ckg_pert_no_selfdo", "flat_concat_vi", "l2", "all", orig_6, True),
+        ("H1b_CKGnoDO_vs_FlatLegacyVI_rsys", "ckg_pert_no_selfdo", "flat_goplus_vi", "r_sys", "all", orig_6, False),
+        ("S1a_CKGnoDO_vs_Rand7MKL_rsys", "ckg_pert_no_selfdo", "random_7group_mkl_vi", "r_sys", "all", all_7, False),
+        ("S1b_CKGnoDO_vs_BlockNormEq_rsys", "ckg_pert_no_selfdo", "flat_concat_blocknorm_equal", "r_sys", "all", orig_6, False),
+        ("S1c_CKGnoDO_vs_ComplexOnly_rsys", "ckg_pert_no_selfdo", "complex_only_vi", "r_sys", "all", all_7, False),
+        ("S1d_CKGnoDO_vs_CpxDirectGO_rsys", "ckg_pert_no_selfdo", "cpx_plus_direct_go_vi", "r_sys", "all", all_7, False),
+        ("S1e_CKGnoDO_vs_CpxRest2Blk_rsys", "ckg_pert_no_selfdo", "cpx_vs_rest_2block_vi", "r_sys", "all", all_7, False),
+        # --- H2: GO-Plus logical definitions, residual-agreement weighting, on-target shift, sensitivity ---
+        ("H2a_GOPlus_vs_NoLdef_rsys", "ckg_pert_no_selfdo", "mkl_go_obo_true_vi", "r_sys", "all", all_7, True),
+        ("H2a_GOPlus_vs_NoLdef_rsys20", "ckg_pert_no_selfdo", "mkl_go_obo_true_vi", "r_sys20", "all", orig_6, True),
+        ("H2a_GOPlus_vs_NoLdef_noCPX", "ckg_pert_no_selfdo", "mkl_go_obo_true_vi", "r_sys", "no_cpx", all_7, False),
+        ("H2b_VI_vs_noVI_rsys", "ckg_pert_no_selfdo", "mkl_goplus_no_vi", "r_sys", "all", all_7, True),
+        ("H2b_VI_vs_noVI_rsys20", "ckg_pert_no_selfdo", "mkl_goplus_no_vi", "r_sys20", "all", orig_6, True),
+        ("H2c_selfDO_gain_rsys", "ckg_pert", "ckg_pert_no_selfdo", "r_sys", "all", all_7, False),
+        ("H2c_selfDO_gain_rsys20", "ckg_pert", "ckg_pert_no_selfdo", "r_sys20", "all", all_7, False),
+        ("H2c_selfDO_gain_top20mse", "ckg_pert", "ckg_pert_no_selfdo", "top20_mse", "all", all_7, False),
+        ("S2a_Top1000VI_vs_FullVI_rsys", "ckg_pert_top1000", "ckg_pert", "r_sys", "all", orig_6, False),
+        ("S2b_WideGrid_vs_StdGrid_rsys", "ckg_pert_widegrid", "ckg_pert", "r_sys", "all", all_7, False),
+        ("S2c_Pre2022GAF_vs_2025GAF_rsys", "ckg_pert_pre2022_gaf", "ckg_pert", "r_sys", "all", ["replogle_k562_essential", "replogle_rpe1_essential"], False),
+        # --- H3: Standalone CKG-Pert vs linear, embedding, foundation, neural, and matched KRR baselines ---
         ("H3a_CKG_vs_LPM_exact_rsys", "ckg_pert", "lpm_selftrained_exact", "r_sys", "all", MAIN_DATASETS, True),
         ("H3a_CKG_vs_LPM_exact_DO_rsys", "ckg_pert", "lpm_selftrained_exact_selfDO", "r_sys", "all", MAIN_DATASETS, False),
         ("H3b_CKG_vs_GEARS_rsys", "ckg_pert", "gears", "r_sys", "all", ["replogle_k562_essential", "replogle_rpe1_essential"], True),
@@ -271,12 +348,17 @@ def main():
         ("H3e_CKG_vs_TxPert_MGDO_rsys", "ckg_pert", "TxPert_MG_STRING_untypedGO_selfDO", "r_sys", "all", MAIN_DATASETS, False),
         ("H3f_CKG_vs_PertAdapt_GO_rsys", "ckg_pert", "PertAdapt_GO_untyped", "r_sys", "all", PERTADAPT_DATASETS, True),
         ("H3f_CKG_vs_PertAdapt_GODO_rsys", "ckg_pert", "PertAdapt_GO_untyped_selfDO", "r_sys", "all", PERTADAPT_DATASETS, False),
-        ("H3f_CKG_vs_PertAdapt_GO_top20mse", "ckg_pert", "PertAdapt_GO_untyped", "top20_mse", "all", PERTADAPT_DATASETS, False),
         ("H3g_CKG_vs_PRESAGE_K35_rsys", "ckg_pert", "NN_PRESAGE_Knowledge_35", "r_sys", "all", MAIN_DATASETS, True),
         ("H3g_CKG_vs_PRESAGE_K35DO_rsys", "ckg_pert", "NN_PRESAGE_Knowledge_35_selfDO", "r_sys", "all", MAIN_DATASETS, False),
         ("H3h_CKG_vs_PRESAGE_F40_rsys", "ckg_pert", "NN_PRESAGE_Full_40", "r_sys", "all", MAIN_DATASETS, True),
         ("H3h_CKG_vs_PRESAGE_F40DO_rsys", "ckg_pert", "NN_PRESAGE_Full_40_selfDO", "r_sys", "all", MAIN_DATASETS, False),
-        # --- H4: Plug-in CKG upgrade (full factorial: no-DO, matched-DO, and combined, on r_sys & L2) ---
+        ("H3i_CKG_vs_GenePert_DO_rsys", "ckg_pert", "genepert_ridge_selfDO", "r_sys", "all", all_7, False),
+        ("H3j_CKG_vs_GO_SVD_DO_rsys", "ckg_pert", "go_lsa_svd_krr_selfDO", "r_sys", "all", all_7, False),
+        ("H3k_CKG_vs_PRESAGE_KRR_K35DO_rsys", "ckg_pert", "KRR_PRESAGE_Knowledge_35_selfDO", "r_sys", "all", main_and_orion, False),
+        ("H3l_CKG_vs_PRESAGE_KRR_F40DO_rsys", "ckg_pert", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
+        ("H3l_CKG_vs_PRESAGE_KRR_F40DO_hasCPX", "ckg_pert", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "has_cpx", main_and_orion, False),
+        ("H3l_CKG_vs_PRESAGE_KRR_F40DO_noCPX", "ckg_pert", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "no_cpx", main_and_orion, False),
+        # --- H4: Plug-in CKG upgrades (matched on-target shift & combined) ---
         ("H4a_TxPert_CKG_vs_GO_noDO_rsys", "TxPert_CKG_only", "TxPert_GO_untyped", "r_sys", "all", MAIN_DATASETS, True),
         ("H4a_TxPert_CKG_vs_GO_noDO_l2", "TxPert_CKG_only", "TxPert_GO_untyped", "l2", "all", MAIN_DATASETS, True),
         ("H4a_TxPert_CKGDO_vs_GODO_rsys", "TxPert_CKG_only_selfDO", "TxPert_GO_untyped_selfDO", "r_sys", "all", MAIN_DATASETS, False),
@@ -301,12 +383,15 @@ def main():
         ("H4j_PertAdapt_CKGDO_vs_GO_rsys", "PertAdapt_CKG_selfDO", "PertAdapt_GO_untyped", "r_sys", "all", PERTADAPT_DATASETS, True),
         ("H4j_PertAdapt_CKGDO_vs_GO_l2", "PertAdapt_CKG_selfDO", "PertAdapt_GO_untyped", "l2", "all", PERTADAPT_DATASETS, True),
         ("H4j_PertAdapt_CKGDO_vs_GO_top20mse", "PertAdapt_CKG_selfDO", "PertAdapt_GO_untyped", "top20_mse", "all", PERTADAPT_DATASETS, False),
-        # --- H5 (exact CONFIRMATORY_CONTRACT.md §5): Curveball-shuffled collapse control ---
-        ("H5a_CKG_vs_Shuffled_rsys", "ckg_pert", "shuffled_ckg", "r_sys", "all", ALL_DATASETS, True),
-        ("H5b_CKGnoDO_vs_Shuffled_rsys", "ckg_pert_no_selfdo", "shuffled_ckg", "r_sys", "all", ALL_DATASETS, True),
-        # --- E1-E2 (Explicitly Exploratory Fusion Analyses, matched selfDO & no-DO) ---
-        ("E1a_STRING_CKG_vs_GO_noDO_rsys", "string_plus_ckg_pert_no_selfdo", "string_plus_untyped_go", "r_sys", "all", MAIN_DATASETS, False),
-        ("E1b_STRING_CKG_vs_GO_selfDO_rsys", "string_plus_ckg_pert", "string_plus_untyped_go_selfDO", "r_sys", "all", MAIN_DATASETS, False),
+        ("H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_rsys", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
+        ("H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_hasCPX", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "has_cpx", main_and_orion, False),
+        ("H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_noCPX", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "no_cpx", main_and_orion, False),
+        # --- H5: Shuffled null control ---
+        ("H5a_CKG_vs_Shuffled_rsys", "ckg_pert", "shuffled_ckg", "r_sys", "all", all_7, True),
+        ("H5b_Shuffled_vs_Mean_rsys", "shuffled_ckg", "train_mean", "r_sys", "all", all_7, False),
+        # --- E1-E2: Exploratory STRING and cross-screen fusion ---
+        ("E1a_STRING_CKG_vs_GO_noDO_rsys", "string_plus_ckg_pert_no_selfdo", "string_plus_untyped_go", "r_sys", "all", orig_6, False),
+        ("E1b_STRING_CKG_vs_GO_selfDO_rsys", "string_plus_ckg_pert", "string_plus_untyped_go_selfDO", "r_sys", "all", orig_6, False),
         ("E2a_TrackB_plusCKG_vs_TrackB_noDO_rsys", "track_b_other_plus_ckg_pert_no_selfdo", "track_b_other_only", "r_sys", "all", MAIN_DATASETS, False),
         ("E2b_TrackB_plusCKG_vs_TrackB_selfDO_rsys", "track_b_other_plus_ckg_pert", "track_b_other_only_selfDO", "r_sys", "all", MAIN_DATASETS, False),
     ]
@@ -329,6 +414,8 @@ def main():
                     mask = b["untouched"].copy()
                 if stratum == "no_cpx":
                     mask = b["no_cpx"].copy() if mask is None else (mask & b["no_cpx"])
+                elif stratum == "has_cpx":
+                    mask = b["has_cpx"].copy() if mask is None else (mask & b["has_cpx"])
                 if mask is not None and int(mask.sum()) < 5:
                     continue
                 res = paired_contrast(b, ma, mb, metric=metric, mask=mask)
@@ -336,7 +423,7 @@ def main():
                     per_ds[ds] = res
                     raw_ps.append(res["p_raw"])
                     valid_ds.append(ds)
-                    if is_prim:
+                    if is_prim and ds != "orion_hek293t":
                         primary_keys.append((cname, ds))
                         primary_raw_ps.append(res["p_raw"])
             adj_row = holm_bonferroni(raw_ps)
@@ -350,7 +437,6 @@ def main():
                 "is_primary_contract": is_prim,
                 "per_dataset": per_ds,
             }
-        # Global Holm-Bonferroni across the entire declared primary contract family (R1.11)
         if primary_raw_ps:
             adj_glob = holm_bonferroni(primary_raw_ps)
             for (cname, ds), apg in zip(primary_keys, adj_glob):
@@ -362,17 +448,20 @@ def main():
 
     master = {
         "protocol_version": "1.2.0",
+        "clustering": "complex_portal_connected_components_all_screens",
         "summary": summary_by_ds,
         "contrasts": contrasts_all,
         "contrasts_untouched": contrasts_unt,
     }
     (CONF_DIR / "master_confirmatory_stats.json").write_text(json.dumps(master, indent=2))
 
-    # Build human-readable Markdown report (both non-dev-overlapping and full CV)
+    # Build human-readable Markdown report
+    present_all = [d for d in ALL_DATASETS if d in summary_by_ds]
     lines = ["# Master Benchmark Report (v1.2.0)\n"]
+    lines.append("All paired confidence intervals and sign-flip p-values use Complex Portal connected-component clustering across every screen.\n")
     for sl_lbl, sl_key in [
-        ("Non-Development-Overlapping Splits (fold 0 / seed 1; rescored in Pass 2)", "untouched"),
-        ("Full Cross-Validation / All Splits (includes folds inspected during Gate-1 development)", "all"),
+        ("Primary Slice: Non-Development-Overlapping Splits (fold 0 / seed 1, Pass 2) + Prospective X-Atlas/Orion HEK293T", "untouched"),
+        ("Full Cross-Validation / All Splits (exploratory on reused Gate-1 folds) + Prospective Orion HEK293T", "all"),
     ]:
         lines.append(f"## {sl_lbl}\n")
         key_models = [
@@ -383,62 +472,58 @@ def main():
             "lpm_selftrained_exact",
             "lpm_selftrained_exact_selfDO",
             "svd_cos_krr",
+            "go_lsa_svd_krr",
+            "go_lsa_svd_krr_selfDO",
+            "genepert_ridge",
+            "genepert_ridge_selfDO",
             "untyped_go_krr",
             "untyped_go_krr_selfDO",
             "complex_only_vi",
-            "cpx_plus_direct_go_vi",
+            "complex_only_vi_selfDO",
             "flat_concat_vi",
-            "flat_concat_blocknorm_equal",
+            "flat_concat_vi_selfDO",
             "random_7group_mkl_vi",
+            "random_7group_mkl_vi_selfDO",
+            "cpx_vs_rest_2block_vi",
+            "cpx_vs_rest_2block_vi_selfDO",
+            "cpx_plus_direct_go_vi",
+            "cpx_plus_direct_go_vi_selfDO",
             "mkl_go_obo_true_vi",
+            "mkl_go_obo_true_vi_selfDO",
             "mkl_goplus_no_vi",
             "ckg_pert_no_selfdo",
             "ckg_pert",
+            "ckg_pert_widegrid",
             "ckg_pert_top1000",
-            "TxPert_GO_untyped",
+            "ckg_pert_pre2022_gaf",
             "TxPert_GO_untyped_selfDO",
-            "TxPert_CKG_only",
             "TxPert_CKG_only_selfDO",
-            "TxPert_MG_STRING_untypedGO",
             "TxPert_MG_STRING_untypedGO_selfDO",
-            "TxPert_MG_STRING_CKG",
             "TxPert_MG_STRING_CKG_selfDO",
-            "PertAdapt_GO_untyped",
             "PertAdapt_GO_untyped_selfDO",
-            "PertAdapt_CKG",
             "PertAdapt_CKG_selfDO",
-            "PertAdapt_Shuffled_CKG",
-            "NN_PRESAGE_MSigDB_GO",
             "NN_PRESAGE_MSigDB_GO_selfDO",
-            "NN_PRESAGE_MSigDB_GO_plus_CKG",
             "NN_PRESAGE_MSigDB_GO_plus_CKG_selfDO",
-            "NN_PRESAGE_Knowledge_35",
             "NN_PRESAGE_Knowledge_35_selfDO",
-            "NN_PRESAGE_Knowledge_35_plus_CKG",
             "NN_PRESAGE_Knowledge_35_plus_CKG_selfDO",
-            "NN_PRESAGE_Full_40",
             "NN_PRESAGE_Full_40_selfDO",
-            "NN_PRESAGE_Full_40_plus_CKG",
             "NN_PRESAGE_Full_40_plus_CKG_selfDO",
-            "KRR_PRESAGE_Knowledge_35",
+            "KRR_PRESAGE_Knowledge_35_selfDO",
             "KRR_PRESAGE_Knowledge_35_plus_CKG_selfDO",
-            "KRR_PRESAGE_Full_40",
             "KRR_PRESAGE_Full_40_selfDO",
-            "KRR_PRESAGE_Full_40_plus_CKG",
             "KRR_PRESAGE_Full_40_plus_CKG_selfDO",
-            "string_only",
             "string_plus_untyped_go_selfDO",
             "string_plus_ckg_pert",
             "track_b_other_only_selfDO",
             "track_b_other_plus_ckg_pert",
         ]
-        lines.append("| Model | " + " | ".join(DS_SHORT[d] for d in ALL_DATASETS) + " |")
-        lines.append("|---|" + "|".join(["---:" for _ in ALL_DATASETS]) + "|")
+        lines.append("| Model | " + " | ".join(DS_SHORT[d] for d in present_all) + " |")
+        lines.append("|---|" + "|".join(["---:" for _ in present_all]) + "|")
         for km in key_models:
             vals = []
             any_p = False
-            for d in ALL_DATASETS:
-                if d in summary_by_ds and km in summary_by_ds[d] and summary_by_ds[d][km].get(sl_key):
+            for d in present_all:
+                if km in summary_by_ds[d] and summary_by_ds[d][km].get(sl_key):
                     vals.append(f"{summary_by_ds[d][km][sl_key]['r_sys']:.4f}")
                     any_p = True
                 else:
@@ -447,13 +532,16 @@ def main():
                 lines.append(f"| `{km}` | " + " | ".join(vals) + " |")
         lines.append("")
 
-    for sl_lbl, cdict in [("Paired Contrasts (Full CV, global Holm in parens)", contrasts_all), ("Paired Contrasts (Strictly Untouched Held-Out Splits)", contrasts_unt)]:
+    for sl_lbl, cdict in [
+        ("Paired Contrasts (Primary Slice: fold 0 / seed 1 + Prospective Orion HEK293T)", contrasts_unt),
+        ("Paired Contrasts (Full CV, global Holm in parens)", contrasts_all),
+    ]:
         lines.append(f"## {sl_lbl}\n")
-        lines.append("| Contrast | Metric | Stratum | " + " | ".join(DS_SHORT[d] for d in ALL_DATASETS) + " |")
-        lines.append("|---|---|---|" + "|".join(["---:" for _ in ALL_DATASETS]) + "|")
+        lines.append("| Contrast | Metric | Stratum | " + " | ".join(DS_SHORT[d] for d in present_all) + " |")
+        lines.append("|---|---|---|" + "|".join(["---:" for _ in present_all]) + "|")
         for cname, info in cdict.items():
             cells = []
-            for d in ALL_DATASETS:
+            for d in present_all:
                 r = info["per_dataset"].get(d)
                 if r is None:
                     cells.append("--")
@@ -466,102 +554,149 @@ def main():
 
     (CONF_DIR / "MASTER_CONFIRMATORY_REPORT.md").write_text("\n".join(lines) + "\n")
 
-    # 3. Generate LaTeX macros
+    # 3. Generate LaTeX macros (3 decimals for compact prose consistency, 4 decimals available with .4 suffix)
     mlines = [
-        "% Auto-generated by scripts/compile_confirmatory_results.py (v2) — DO NOT EDIT BY HAND",
+        "% Auto-generated by scripts/compile_confirmatory_results.py (v1.2.0) — DO NOT EDIT BY HAND",
         "\\newcommand{\\ckgval}[1]{\\csname ckgval@#1\\endcsname}",
     ]
     for ds, dmap in summary_by_ds.items():
         dtag = DS_SHORT[ds]
         cnt = dmap["_counts"]
-        mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.n_obs\\endcsname{{{cnt['n_obs']:,}}}")
-        mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.n_genes\\endcsname{{{cnt['n_unique_genes']:,}}}")
-        mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.n_untouched\\endcsname{{{cnt['n_untouched']:,}}}")
-        mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.n_clusters\\endcsname{{{cnt['n_clusters']:,}}}")
-        mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.n_no_cpx\\endcsname{{{cnt['n_no_cpx']:,}}}")
+        for ck in ("n_obs", "n_unique_genes", "n_untouched", "n_clusters", "n_no_cpx", "n_has_cpx", "n_untouched_no_cpx", "n_untouched_has_cpx"):
+            mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.{ck}\\endcsname{{{cnt[ck]:,}}}")
         for mname, md in dmap.items():
             if mname.startswith("_") or mname.endswith("_ens"):
                 continue
-            for sl in ("all", "untouched", "no_cpx"):
+            for sl in ("all", "untouched", "no_cpx", "has_cpx", "untouched_no_cpx", "untouched_has_cpx"):
                 if not md.get(sl):
                     continue
                 for mk in METRIC_KEYS:
                     v = md[sl][mk]
-                    fmt = f"{v:.3f}" if mk == "l2" else f"{v:.4f}"
                     suffix = "" if sl == "all" else f".{sl}"
-                    mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.{mname}{suffix}.{mk}\\endcsname{{{fmt}}}")
+                    mlines.append(f"\\expandafter\\newcommand\\csname ckgval@{dtag}.{mname}{suffix}.{mk}\\endcsname{{{v:.3f}}}")
     MACRO_OUT.parent.mkdir(parents=True, exist_ok=True)
     MACRO_OUT.write_text("\n".join(mlines) + "\n")
 
-    # 4. Auto-generate Table 1 (Strictly Untouched Held-Out + Full-CV Master Comparison)
+    # 4. Auto-generate Table 1 (template-sized \scriptsize, NO shrink, matched +shift on every comparator!)
+    t1_datasets = [d for d in PRIMARY_TABLE_DATASETS if d in summary_by_ds]
     t1_rows = [
-        ("Constant train mean", "train_mean", "standalone"),
-        ("Curveball-shuffled CKG", "shuffled_ckg", "standalone"),
-        ("scGPT (frozen, mean fallback)", "scgpt", "standalone"),
-        ("GEARS (frozen)", "gears", "standalone"),
-        ("LPM two-sided (Ahlmann-Eltze)", "lpm_selftrained_exact", "standalone"),
-        ("Untyped GO KRR (+ $\\mathrm{do}$)", "untyped_go_krr_selfDO", "standalone"),
-        ("Complex Portal only + VI", "complex_only_vi", "standalone"),
-        ("Flat concat GO-Plus + VI", "flat_concat_vi", "standalone"),
-        ("Random 7-group MKL + VI", "random_7group_mkl_vi", "standalone"),
-        ("TxPert (untyped GO + $\\mathrm{do}$)", "TxPert_GO_untyped_selfDO", "standalone"),
-        ("TxPert (CKG + $\\mathrm{do}$)", "TxPert_CKG_only_selfDO", "standalone"),
-        ("TxPert-MG (STRING + GO + $\\mathrm{do}$)", "TxPert_MG_STRING_untypedGO_selfDO", "standalone"),
-        ("TxPert-MG (STRING + CKG + $\\mathrm{do}$)", "TxPert_MG_STRING_CKG_selfDO", "standalone"),
-        ("PertAdapt (GB.Cell-3M, GO + $\\mathrm{do}$)", "PertAdapt_GO_untyped_selfDO", "standalone"),
-        ("PertAdapt (GB.Cell-3M, CKG + $\\mathrm{do}$)", "PertAdapt_CKG_selfDO", "standalone"),
-        ("PRESAGE GAT NN (K35 + $\\mathrm{do}$)", "NN_PRESAGE_Knowledge_35_selfDO", "standalone"),
-        ("PRESAGE GAT NN (F40 + $\\mathrm{do}$)", "NN_PRESAGE_Full_40_selfDO", "standalone"),
-        ("CKG-Pert (standalone)", "ckg_pert", "standalone"),
-        ("PRESAGE GAT NN (K35 + CKG + $\\mathrm{do}$)", "NN_PRESAGE_Knowledge_35_plus_CKG_selfDO", "fused"),
-        ("PRESAGE GAT NN (F40 + CKG + $\\mathrm{do}$)", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "fused"),
-        ("PRESAGE KRR (F40 + CKG + $\\mathrm{do}$)", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "fused"),
-        ("STRING + CKG-Pert", "string_plus_ckg_pert", "fused"),
-        ("Cross-screen (Track B) + $\\mathrm{do}$", "track_b_other_only_selfDO", "fused"),
-        ("Cross-screen + CKG-Pert", "track_b_other_plus_ckg_pert", "fused"),
+        # Upper group: no external perturbation screens or wet-lab CRISPR embeddings
+        ("Constant train mean (no shift)", "train_mean", "single"),
+        ("Curveball-shuffled CKG (no shift)", "shuffled_ckg", "single"),
+        ("scGPT (frozen, no shift)", "scgpt", "single"),
+        ("GEARS (frozen, no shift)", "gears", "single"),
+        ("LPM two-sided (+shift)", "lpm_selftrained_exact_selfDO", "single"),
+        ("GO-Plus SVD-128 (+shift)", "go_lsa_svd_krr_selfDO", "single"),
+        ("GenePert (GenePT ridge, +shift)", "genepert_ridge_selfDO", "single"),
+        ("Untyped GO KRR (+shift)", "untyped_go_krr_selfDO", "single"),
+        ("Complex Portal only (+shift)", "complex_only_vi_selfDO", "single"),
+        ("Flat concat GO-Plus (+shift)", "flat_concat_vi_selfDO", "single"),
+        ("Random 7-group MKL (+shift)", "random_7group_mkl_vi_selfDO", "single"),
+        ("Complex $|$ flat GO 2-blk (+shift)", "cpx_vs_rest_2block_vi_selfDO", "single"),
+        ("Complex + direct GO 2-blk (+shift)", "cpx_plus_direct_go_vi_selfDO", "single"),
+        ("GO-Plus edge-only MKL (+shift)", "mkl_go_obo_true_vi_selfDO", "single"),
+        ("TxPert (GO / CKG, +shift)", "TxPert_CKG_only_selfDO", "single"),
+        ("PertAdapt (GO / CKG, +shift)", "PertAdapt_CKG_selfDO", "single"),
+        ("PRESAGE GAT K35 (+shift)", "NN_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("PRESAGE KRR K35 (+shift)", "KRR_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("CKG-Pert (7-block, +shift)", "ckg_pert", "single"),
+        # Lower group: wet-lab multi-source (DepMap/OPS), PPI, and cross-screen transfer
+        ("PRESAGE GAT F40 (+shift)", "NN_PRESAGE_Full_40_selfDO", "multi"),
+        ("PRESAGE GAT F40 + CKG (+shift)", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("PRESAGE KRR F40 (+shift)", "KRR_PRESAGE_Full_40_selfDO", "multi"),
+        ("PRESAGE KRR F40 + CKG (+shift)", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("STRING + CKG-Pert (+shift)", "string_plus_ckg_pert", "multi"),
+        ("Cross-screen (Track B, +shift)", "track_b_other_only_selfDO", "multi"),
+        ("Cross-screen + CKG-Pert (+shift)", "track_b_other_plus_ckg_pert", "multi"),
+    ]
+    # Note: show TxPert GO and PertAdapt GO on their own crisp rows too so native vs CKG is visible!
+    t1_rows = [
+        ("Constant train mean (no shift)", "train_mean", "single"),
+        ("Curveball-shuffled CKG (no shift)", "shuffled_ckg", "single"),
+        ("scGPT / GEARS (frozen, no shift)", "__scgpt_gears__", "single"),
+        ("LPM two-sided (+shift)", "lpm_selftrained_exact_selfDO", "single"),
+        ("GO-Plus SVD-128 (+shift)", "go_lsa_svd_krr_selfDO", "single"),
+        ("GenePert (GenePT ridge, +shift)", "genepert_ridge_selfDO", "single"),
+        ("Untyped GO KRR (+shift)", "untyped_go_krr_selfDO", "single"),
+        ("Complex Portal only (+shift)", "complex_only_vi_selfDO", "single"),
+        ("Flat concat GO-Plus (+shift)", "flat_concat_vi_selfDO", "single"),
+        ("Random 7-group MKL (+shift)", "random_7group_mkl_vi_selfDO", "single"),
+        ("Complex $|$ flat GO 2-blk (+shift)", "cpx_vs_rest_2block_vi_selfDO", "single"),
+        ("Complex + direct GO 2-blk (+shift)", "cpx_plus_direct_go_vi_selfDO", "single"),
+        ("GO-Plus edge-only MKL (+shift)", "mkl_go_obo_true_vi_selfDO", "single"),
+        ("TxPert (untyped GO, +shift)", "TxPert_GO_untyped_selfDO", "single"),
+        ("TxPert (CKG multi-graph, +shift)", "TxPert_CKG_only_selfDO", "single"),
+        ("PertAdapt (untyped GO, +shift)", "PertAdapt_GO_untyped_selfDO", "single"),
+        ("PertAdapt (CKG, +shift)", "PertAdapt_CKG_selfDO", "single"),
+        ("PRESAGE GAT K35 (+shift)", "NN_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("PRESAGE KRR K35 (+shift)", "KRR_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("CKG-Pert (7-block, +shift)", "ckg_pert", "single"),
+        ("PRESAGE GAT F40 (+shift)", "NN_PRESAGE_Full_40_selfDO", "multi"),
+        ("PRESAGE GAT F40 + CKG (+shift)", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("PRESAGE KRR F40 (+shift)", "KRR_PRESAGE_Full_40_selfDO", "multi"),
+        ("PRESAGE KRR F40 + CKG (+shift)", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("STRING + CKG-Pert (+shift)", "string_plus_ckg_pert", "multi"),
+        ("Cross-screen (Track B, +shift)", "track_b_other_only_selfDO", "multi"),
+        ("Cross-screen + CKG-Pert (+shift)", "track_b_other_plus_ckg_pert", "multi"),
     ]
 
     def write_master_table(sl_key: str, out_name: str, caption: str, label: str):
         best_rs: Dict[Tuple[str, str], float] = {}
         best_tm: Dict[Tuple[str, str], float] = {}
-        for grp in ("standalone", "fused"):
-            grp_keys = [mk for _, mk, g in t1_rows if g == grp]
-            for ds in MAIN_DATASETS:
+        for grp in ("single", "multi"):
+            grp_keys = [mk for _, mk, g in t1_rows if g == grp and not mk.startswith("__")]
+            for ds in t1_datasets:
                 rs_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys"], 3) for mk in grp_keys if mk in summary_by_ds.get(ds, {}) and summary_by_ds[ds][mk].get(sl_key)]
                 tm_vals = [round(summary_by_ds[ds][mk][sl_key]["top20_mse"], 3) for mk in grp_keys if mk in summary_by_ds.get(ds, {}) and summary_by_ds[ds][mk].get(sl_key)]
                 if rs_vals:
-                    best_rs[(grp, ds)] = max(rs_vals)
+                    br = max(rs_vals)
+                    if sum(1 for v in rs_vals if v >= br - 1e-9) <= 3:
+                        best_rs[(grp, ds)] = br
                 if tm_vals:
-                    best_tm[(grp, ds)] = min(tm_vals)
+                    bt = min(tm_vals)
+                    if sum(1 for v in tm_vals if v <= bt + 1e-9) <= 3:
+                        best_tm[(grp, ds)] = bt
 
         col_hdrs = []
-        for ds in MAIN_DATASETS:
+        for ds in t1_datasets:
             cnt = summary_by_ds[ds]["_counts"]
-            if sl_key == "untouched":
-                col_hdrs.append(f"{DS_SHORT[ds]} ($n{{=}}{cnt['n_untouched']:,}$)")
+            if ds == "orion_hek293t":
+                col_hdrs.append(f"Orion* ({cnt['n_obs']:,})")
+            elif sl_key == "untouched":
+                col_hdrs.append(f"{DS_SHORT[ds]} ({cnt['n_untouched']:,})")
             else:
                 if cnt["n_obs"] != cnt["n_unique_genes"]:
                     col_hdrs.append(f"{DS_SHORT[ds]} ({cnt['n_obs']:,}/{cnt['n_unique_genes']:,}g)")
                 else:
-                    col_hdrs.append(f"{DS_SHORT[ds]} ($n{{=}}{cnt['n_obs']:,}$)")
+                    col_hdrs.append(f"{DS_SHORT[ds]} ({cnt['n_obs']:,})")
 
         t1_lines = [
-            "% Auto-generated by scripts/compile_confirmatory_results.py (v2) — DO NOT EDIT BY HAND",
+            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.2.0) — DO NOT EDIT BY HAND",
             "\\begin{table*}[t]",
             f"\\caption{{{caption}\\label{{{label}}}}}",
             "\\centering",
             "\\scriptsize",
-            "\\setlength{\\tabcolsep}{2.2pt}",
-            "\\resizebox{\\textwidth}{!}{%",
-            "\\begin{tabular}{@{}lccccc@{}}",
+            "\\setlength{\\tabcolsep}{3.0pt}",
+            "\\begin{tabular}{@{}l" + "c" * len(t1_datasets) + "@{}}",
             "\\toprule",
             "Model & " + " & ".join(col_hdrs) + " \\\\",
             "\\midrule",
         ]
-        mid_breaks = {"random_7group_mkl_vi", "PertAdapt_CKG_selfDO", "ckg_pert", "KRR_PRESAGE_Full_40_plus_CKG_selfDO"}
+        mid_breaks = {"genepert_ridge_selfDO", "mkl_go_obo_true_vi_selfDO", "ckg_pert", "KRR_PRESAGE_Full_40_plus_CKG_selfDO"}
         for lbl, mkey, grp in t1_rows:
+            if mkey == "__scgpt_gears__":
+                cells = []
+                for ds in t1_datasets:
+                    s_m = summary_by_ds[ds].get("scgpt", {}).get(sl_key)
+                    g_m = summary_by_ds[ds].get("gears", {}).get(sl_key)
+                    if s_m and g_m:
+                        cells.append(f"{s_m['r_sys']:.3f} / {g_m['r_sys']:.3f}")
+                    else:
+                        cells.append("--")
+                t1_lines.append(f"{lbl} & " + " & ".join(cells) + " \\\\")
+                continue
             cells = []
-            for ds in MAIN_DATASETS:
+            for ds in t1_datasets:
                 md = summary_by_ds.get(ds, {}).get(mkey, {}).get(sl_key)
                 if not md:
                     cells.append("--")
@@ -578,23 +713,23 @@ def main():
             t1_lines.append(f"{lbl} & " + " & ".join(cells) + " \\\\")
             if mkey in mid_breaks:
                 t1_lines.append("\\midrule")
-        t1_lines += ["\\bottomrule", "\\end{tabular}}", "\\end{table*}"]
+        t1_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
         (MACRO_OUT.parent / out_name).write_text("\n".join(t1_lines) + "\n")
 
     write_master_table(
         "untouched",
         "gen_table1_untouched.tex",
-        "Strictly untouched held-out Perturb-seq benchmark ($n{=}2{,}272$ total perturbations across fold~0 of Nadig/GWPS and seed~1 of K562/RPE1, with zero overlap against development training or validation folds). Entries give perturbed-reference residual correlation $r_{\\mathrm{sys}}$ ($\\uparrow$) and magnitude-ranked top-20 control-delta MSE ($\\downarrow$, in parentheses). Neural baselines match published layers/losses (5-head GATPool PRESAGE, adaptive DE-loss PertAdapt, Exphormer-MG TxPert) with zero inner-validation leakage and matched 1{,}000-readout CKG supervision; native models are shown with matched target correction $+\\mathrm{do}$ so ontology representation effects are isolated. Bold marks the best displayed value per column within single-architecture models (upper sections) and multi-source/fused models (lower sections).",
+        "Perturb-seq benchmark on non-development-overlapping splits (fold~0 of Nadig/GWPS, seed~1 of K562/RPE1; $n{=}2{,}272$, rescored in Pass~2) and the prospective single-shot X-Atlas/Orion HEK293T holdout (Orion*, 5-fold CV, $n{=}4{,}297$, pre-2024 GO-Plus and GAF). Entries show residual correlation $r_{\\mathrm{sys}}$ ($\\uparrow$) and magnitude-ranked top-20 control-delta MSE ($\\downarrow$, in parentheses); scGPT / GEARS row shows $r_{\\mathrm{sys}}$ only. Every predictor below the frozen baselines includes the matched on-target shift (+shift). Bold marks the best displayed value per column within curated/single-screen models (upper sections) and wet-lab multi-source, PPI, or cross-screen models (lower sections).",
         "tab:master",
     )
     write_master_table(
         "all",
         "gen_table1_master.tex",
-        "Full cross-validation Perturb-seq benchmark across all five screens (exploratory where Nadig/GWPS fold~1 and Replogle seed~2 overlapped development splits; K562 has 544 observations across 479 unique genes and RPE1 has 768 observations across 681 unique genes). Entries give $r_{\\mathrm{sys}}$ ($\\uparrow$) and magnitude-ranked top-20 control-delta MSE ($\\downarrow$, in parentheses); bold marks the best value per column within single-architecture (upper) and multi-source/fused (lower) groups.",
+        "Full cross-validation Perturb-seq benchmark across all folds/seeds plus prospective X-Atlas/Orion HEK293T. Format as in Table~\\ref{tab:master}.",
         "tab:master_full",
     )
 
-    # 5. Auto-generate Table 2 (Exact contract H1-H5 + surgical controls + exploratory fusion E1-E2)
+    # 5. Auto-generate Table 2 (PRIMARY SLICE + Orion HEK293T, readable 7pt \scriptsize, NO shrink!)
     def sig_stars(p: float) -> str:
         if p < 0.001:
             return "$^{***}$"
@@ -608,89 +743,84 @@ def main():
         s = f"{x:+.3f}"
         return s.replace("+0.", "+.").replace("-0.", "-.")
 
+    def short_delta(x: float) -> str:
+        s = f"{x:+.3f}"
+        return s.replace("+0.", "+.").replace("-0.", "-.")
+
     t2_rows = [
-        ("H1a: CKG-Pert vs Untyped GO (+$\\mathrm{do}$)", "H1a_CKG_vs_UntypedGODO_rsys"),
-        ("H1b: CKG (no $\\mathrm{do}$) vs Flat concat+VI", "H1b_CKGnoDO_vs_FlatConcatVI_rsys"),
-        ("S1a: CKG (no $\\mathrm{do}$) vs Random 7-grp MKL", "S1a_CKGnoDO_vs_Rand7MKL_rsys"),
-        ("S1c: CKG (no $\\mathrm{do}$) vs Complex-only+VI", "S1c_CKGnoDO_vs_ComplexOnly_rsys"),
-        ("H2a: GO-Plus vs true go.obo MKL", "H2a_GOPlus_vs_TrueGOobo_rsys"),
-        ("H2b: Residual-agreement VI vs IDF", "H2b_VI_vs_noVI_rsys"),
-        ("H2c: On-target $\\mathrm{do}(g\\downarrow)$ ($r_{\\mathrm{sys}}$)", "H2c_selfDO_gain_rsys"),
-        ("H2c: On-target $\\mathrm{do}(g\\downarrow)$ ($r_{\\mathrm{sys20}}$)", "H2c_selfDO_gain_rsys20"),
-        ("H3g: CKG vs PRESAGE GAT (K35+$\\mathrm{do}$)", "H3g_CKG_vs_PRESAGE_K35DO_rsys"),
-        ("H3h: CKG vs PRESAGE GAT (F40+$\\mathrm{do}$)", "H3h_CKG_vs_PRESAGE_F40DO_rsys"),
-        ("H4a: TxPert CKG vs GO (no $\\mathrm{do}$)", "H4a_TxPert_CKG_vs_GO_noDO_rsys"),
-        ("H4b: TxPert-MG CKG+$\\mathrm{do}$ vs GO+$\\mathrm{do}$", "H4b_TxPert_MG_CKGDO_vs_GODO_rsys"),
-        ("H4c: PRESAGE MSigDB+CKG+$\\mathrm{do}$ vs +$\\mathrm{do}$", "H4c_PRESAGE_MSigDB_CKGDO_vs_DO_rsys"),
-        ("H4d: PRESAGE K35+CKG+$\\mathrm{do}$ vs +$\\mathrm{do}$", "H4d_PRESAGE_K35_CKGDO_vs_DO_rsys"),
-        ("H4f: PRESAGE F40+CKG+$\\mathrm{do}$ vs +$\\mathrm{do}$", "H4f_PRESAGE_F40_CKGDO_vs_DO_rsys"),
-        ("H4i: PertAdapt CKG+$\\mathrm{do}$ vs GO+$\\mathrm{do}$ ($r_{\\mathrm{sys}}$)", "H4i_PertAdapt_CKGDO_vs_GODO_rsys"),
-        ("H5a: CKG-Pert vs Shuffled CKG", "H5a_CKG_vs_Shuffled_rsys"),
-        ("E1b: STRING+CKG vs STRING+GO (+$\\mathrm{do}$)", "E1b_STRING_CKG_vs_GO_selfDO_rsys"),
-        ("E2b: Track B+CKG vs Track B (+$\\mathrm{do}$)", "E2b_TrackB_plusCKG_vs_TrackB_selfDO_rsys"),
+        ("CKG vs Untyped GO (+shift)", "H1a_CKG_vs_UntypedGODO_rsys"),
+        ("CKG vs Flat concat (no shift)", "H1b_CKGnoDO_vs_FlatConcatVI_rsys"),
+        ("CKG vs Random 7-grp (no shift)", "S1a_CKGnoDO_vs_Rand7MKL_rsys"),
+        ("CKG vs Complex $|$ GO 2-blk", "S1e_CKGnoDO_vs_CpxRest2Blk_rsys"),
+        ("CKG vs Complex+dirGO 2-blk", "S1d_CKGnoDO_vs_CpxDirectGO_rsys"),
+        ("GO-Plus vs no-ldef edges", "H2a_GOPlus_vs_NoLdef_rsys"),
+        ("Residual-wt vs IDF (no shift)", "H2b_VI_vs_noVI_rsys"),
+        ("CKG vs GenePert (+shift)", "H3i_CKG_vs_GenePert_DO_rsys"),
+        ("CKG vs PRESAGE KRR K35", "H3k_CKG_vs_PRESAGE_KRR_K35DO_rsys"),
+        ("CKG vs PRESAGE KRR F40 (all)", "H3l_CKG_vs_PRESAGE_KRR_F40DO_rsys"),
+        ("\\quad $\\ge$2 complex mates", "H3l_CKG_vs_PRESAGE_KRR_F40DO_hasCPX"),
+        ("\\quad $<$2 complex mates", "H3l_CKG_vs_PRESAGE_KRR_F40DO_noCPX"),
+        ("KRR F40+CKG vs KRR F40", "H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_rsys"),
+        ("TxPert CKG vs GO (+shift)", "H4a_TxPert_CKGDO_vs_GODO_rsys"),
+        ("PRESAGE GAT F40+CKG vs F40", "H4f_PRESAGE_F40_CKGDO_vs_DO_rsys"),
+        ("PertAdapt CKG vs GO (+shift)", "H4i_PertAdapt_CKGDO_vs_GODO_rsys"),
     ]
     t2_breaks = {
-        "S1c_CKGnoDO_vs_ComplexOnly_rsys",
-        "H2c_selfDO_gain_rsys20",
-        "H3h_CKG_vs_PRESAGE_F40DO_rsys",
-        "H4i_PertAdapt_CKGDO_vs_GODO_rsys",
-        "H5a_CKG_vs_Shuffled_rsys",
+        "H2b_VI_vs_noVI_rsys",
+        "H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_rsys",
     }
 
-    n_glob = sum(
-        len(v["per_dataset"])
-        for v in contrasts_all.values()
-        if v["is_primary_contract"]
-    )
+    t2_datasets = [d for d in PRIMARY_TABLE_DATASETS if d in summary_by_ds]
     for sl_name, csrc, out_tex, cap, lbl in [
-        (
-            "all",
-            contrasts_all,
-            "gen_table2_ablations.tex",
-            f"Paired contrasts across all six evaluations (full CV; strictly untouched held-out estimates appear in the text and repository report). Contract labels match the frozen specification (H1--H5; S1 surgical controls; E1--E2 exploratory fusion). Entries report paired $\\Delta r_{{\\mathrm{{sys}}}}$ with 95\\% cluster bootstrap intervals (5{{,}}000 draws; gene clusters on main screens, Complex Portal connected-component clusters on GWPS OOD) and within-contrast Holm--Bonferroni adjusted two-sided sign-flip significance ($^{{*}}p<0.05$, $^{{**}}p<0.01$, $^{{***}}p<0.001$; 10{{,}}000 permutations). Original frozen-contract primary entries surviving global Holm--Bonferroni correction across all {n_glob} declared primary tests ($p_{{\\mathrm{{global}}}}<0.05$) carry $\\dagger$; added matched-$+\\mathrm{{do}}$ factorial rows carry within-contrast Holm stars.",
-            "tab:contrasts",
-        ),
         (
             "untouched",
             contrasts_unt,
-            "gen_table2_untouched.tex",
-            "Strictly untouched held-out paired contrasts (fold~0 of Nadig/GWPS/OOD and seed~1 of K562/RPE1; zero overlap with Gate-1 development folds). Format as in Table~\\ref{tab:contrasts}.",
-            "tab:contrasts_untouched",
+            "gen_table2_ablations.tex",
+            "Paired contrasts on the primary non-development-overlapping splits (fold~0 / seed~1) and prospective X-Atlas/Orion HEK293T (Orion*). Entries give paired $\\Delta r_{\\mathrm{sys}}$ with within-row Holm--Bonferroni adjusted two-sided Complex Portal connected-component cluster sign-flip significance ($^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$; 10{,}000 permutations; under the pre-registered 8-test Orion* family P1--P8 all $p_{\\mathrm{Holm}}\\ge 0.16$) and 95\\% component-cluster bootstrap half-width ($\\pm(\\mathrm{CI}_{\\mathrm{hi}}-\\mathrm{CI}_{\\mathrm{lo}})/2$; 5{,}000 draws; leading zeros omitted). Exact asymmetric interval endpoints and full-CV contrasts appear in the repository report.",
+            "tab:contrasts",
+        ),
+        (
+            "all",
+            contrasts_all,
+            "gen_table2_fullcv.tex",
+            "Paired contrasts on full cross-validation plus prospective X-Atlas/Orion HEK293T. Format as in Table~\\ref{tab:contrasts}.",
+            "tab:contrasts_fullcv",
         ),
     ]:
+        hdr_cols = [("Orion*" if d == "orion_hek293t" else DS_SHORT[d]) for d in t2_datasets]
         t2_lines = [
-            "% Auto-generated by scripts/compile_confirmatory_results.py (v2) — DO NOT EDIT BY HAND",
+            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.2.0) — DO NOT EDIT BY HAND",
             "\\begin{table*}[t]",
             f"\\caption{{{cap}\\label{{{lbl}}}}}",
             "\\centering",
             "\\scriptsize",
-            "\\setlength{\\tabcolsep}{2.3pt}",
-            "\\resizebox{\\textwidth}{!}{%",
-            "\\begin{tabular}{@{}lcccccc@{}}",
+            "\\setlength{\\tabcolsep}{1.6pt}",
+            "\\begin{tabular}{@{}l" + "c" * len(t2_datasets) + "@{}}",
             "\\toprule",
-            "Contrast (matched $\\mathrm{do}$ where shown) & K562 ess & RPE1 ess & HepG2 & Jurkat & K562 GWPS & GWPS OOD \\\\",
+            "Contrast (matched shift) & " + " & ".join(hdr_cols) + " \\\\",
             "\\midrule",
         ]
         for rlbl, ckey in t2_rows:
             per_ds = csrc.get(ckey, {}).get("per_dataset", {})
             cells = []
-            for ds in ALL_DATASETS:
+            for ds in t2_datasets:
                 r = per_ds.get(ds)
                 if r is None:
                     cells.append("--")
                 else:
                     st = sig_stars(r["p_holm"])
-                    dag = "$^{\\dagger}$" if r.get("p_holm_global", 1.0) < 0.05 else ""
-                    cells.append(f"{r['delta']:+.3f}{st}{dag}\\,[{short_ci(r['ci_lo'])},{short_ci(r['ci_hi'])}]")
+                    hw = 0.5 * (r["ci_hi"] - r["ci_lo"])
+                    hw_s = f"{hw:.3f}".replace("0.", ".")
+                    cells.append(f"{short_delta(r['delta'])}{st}\\,($\\pm${hw_s})")
             t2_lines.append(f"{rlbl} & " + " & ".join(cells) + " \\\\")
             if ckey in t2_breaks:
                 t2_lines.append("\\midrule")
-        t2_lines += ["\\bottomrule", "\\end{tabular}}", "\\end{table*}"]
+        t2_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
         (MACRO_OUT.parent / out_tex).write_text("\n".join(t2_lines) + "\n")
 
     print(
         f"Wrote {CONF_DIR / 'master_confirmatory_stats.json'}, {CONF_DIR / 'MASTER_CONFIRMATORY_REPORT.md'}, "
-        f"{MACRO_OUT}, gen_table1_untouched.tex, gen_table1_master.tex, gen_table2_ablations.tex, and gen_table2_untouched.tex"
+        f"{MACRO_OUT}, gen_table1_untouched.tex, gen_table1_master.tex, gen_table2_ablations.tex, and gen_table2_fullcv.tex"
     )
 
 

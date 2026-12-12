@@ -252,10 +252,10 @@ def apply_self_knockdown_intervention(
     train_genes: List[str],
     Y_train_top: np.ndarray,
 ) -> np.ndarray:
-    """Explicit causal intervention do(g down) on target gene g's own transcript when measured.
+    """On-target knockdown shift on target gene g's own transcript when measured.
 
-    Estimates the typical on-target CRISPRi knockdown shift strictly from training genes
-    that appear among the scored readout genes (fixes the failure mode noted in TxPert p. 10).
+    Estimates the typical on-target CRISPRi knockdown shift from training genes
+    that appear among the scored readout genes (matching the failure mode noted in TxPert).
     """
     rpos = {g: j for j, g in enumerate(readout_genes_top)}
     self_shifts = [Y_train_top[i, rpos[g]] for i, g in enumerate(train_genes) if g in rpos]

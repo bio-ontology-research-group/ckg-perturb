@@ -1,0 +1,433 @@
+{
+  "dataset": "nadig_hepg2",
+  "variants": {
+    "cpx_vs_rest_2block_vi": {
+      "all": {
+        "r_delta": 0.4132208188922419,
+        "r_sys": 0.3937773796768553,
+        "r_sys20": 0.5166963947768645,
+        "l2": 3.593732974972902,
+        "centroid_acc": 0.6754049583225917,
+        "retrieval": 0.6222275930222566,
+        "top20_mse": 0.15246057100893176
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 1,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 2,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 3,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 4,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        }
+      ]
+    },
+    "cpx_vs_rest_2block_vi_selfDO": {
+      "all": {
+        "r_delta": 0.4271544422529219,
+        "r_sys": 0.4089521281446266,
+        "r_sys20": 0.5597904339964328,
+        "l2": 3.559097722599911,
+        "centroid_acc": 0.6861916731116268,
+        "retrieval": 0.6439890006015296,
+        "top20_mse": 0.13981186125734515
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 1,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 2,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 3,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 4,
+          "w": {
+            "complex": 1.0,
+            "flat_non_cpx_goplus": 0.25
+          },
+          "alpha": 1.0
+        }
+      ]
+    },
+    "ckg_pert_widegrid_no_selfdo": {
+      "all": {
+        "r_delta": 0.4111274686469049,
+        "r_sys": 0.38696420001738585,
+        "r_sys20": 0.5114162879027636,
+        "l2": 3.602624222494588,
+        "centroid_acc": 0.6768862249720718,
+        "retrieval": 0.624751869038412,
+        "top20_mse": 0.15218905860111664
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.1,
+            "goplus_ext": 0.0
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 1,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.25,
+            "goplus_ext": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 2,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.5,
+            "goplus_ext": 0.0
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 3,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.1,
+            "goplus_ext": 0.1
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 4,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 0.5,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.25,
+            "goplus_ext": 0.0
+          },
+          "alpha": 1.0
+        }
+      ]
+    },
+    "ckg_pert_widegrid": {
+      "all": {
+        "r_delta": 0.4249677110119659,
+        "r_sys": 0.4022971691417517,
+        "r_sys20": 0.5546948968261943,
+        "l2": 3.568020245634365,
+        "centroid_acc": 0.6876954971212512,
+        "retrieval": 0.6466292858984274,
+        "top20_mse": 0.13952962950785577
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.1,
+            "goplus_ext": 0.0
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 1,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.25,
+            "goplus_ext": 0.25
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 2,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.5,
+            "goplus_ext": 0.0
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 3,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 1.0,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.1,
+            "goplus_ext": 0.1
+          },
+          "alpha": 1.0
+        },
+        {
+          "fold": 4,
+          "w": {
+            "complex": 8.0,
+            "goplus_enriched_dir": 1.0,
+            "part_of": 0.25,
+            "tax_go": 0.5,
+            "goplus_sharp_bridge": 0.5,
+            "reg1_goplus_unsigned": 0.25,
+            "goplus_ext": 0.0
+          },
+          "alpha": 1.0
+        }
+      ]
+    },
+    "go_lsa_svd_krr": {
+      "all": {
+        "r_delta": 0.379646637280409,
+        "r_sys": 0.31510718612320593,
+        "r_sys20": 0.4364677638383466,
+        "l2": 3.8032959045356947,
+        "centroid_acc": 0.6229923949471513,
+        "retrieval": 0.5986680415914754,
+        "top20_mse": 0.16942783648751417
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "alpha": 6.0
+        },
+        {
+          "fold": 1,
+          "alpha": 6.0
+        },
+        {
+          "fold": 2,
+          "alpha": 3.0
+        },
+        {
+          "fold": 3,
+          "alpha": 6.0
+        },
+        {
+          "fold": 4,
+          "alpha": 6.0
+        }
+      ]
+    },
+    "go_lsa_svd_krr_selfDO": {
+      "all": {
+        "r_delta": 0.3929597144357883,
+        "r_sys": 0.33139980876846636,
+        "r_sys20": 0.4801176240895505,
+        "l2": 3.7719130211286576,
+        "centroid_acc": 0.6362249720718398,
+        "retrieval": 0.6197011686860875,
+        "top20_mse": 0.1566091159195707
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "alpha": 6.0
+        },
+        {
+          "fold": 1,
+          "alpha": 6.0
+        },
+        {
+          "fold": 2,
+          "alpha": 3.0
+        },
+        {
+          "fold": 3,
+          "alpha": 6.0
+        },
+        {
+          "fold": 4,
+          "alpha": 6.0
+        }
+      ]
+    },
+    "genepert_ridge": {
+      "all": {
+        "r_delta": 0.35454058223494705,
+        "r_sys": 0.26570267347708165,
+        "r_sys20": 0.37524637067184174,
+        "l2": 3.905066295174735,
+        "centroid_acc": 0.6004275156827361,
+        "retrieval": 0.5852603763856665,
+        "top20_mse": 0.1767195328154909
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "alpha": 3.0
+        },
+        {
+          "fold": 1,
+          "alpha": 3.0
+        },
+        {
+          "fold": 2,
+          "alpha": 3.0
+        },
+        {
+          "fold": 3,
+          "alpha": 3.0
+        },
+        {
+          "fold": 4,
+          "alpha": 3.0
+        }
+      ]
+    },
+    "genepert_ridge_selfDO": {
+      "all": {
+        "r_delta": 0.36788667153670296,
+        "r_sys": 0.2830728838510804,
+        "r_sys20": 0.4229885826046733,
+        "l2": 3.874677262409747,
+        "centroid_acc": 0.613313139125204,
+        "retrieval": 0.6060561141187591,
+        "top20_mse": 0.1639773518384345
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "alpha": 3.0
+        },
+        {
+          "fold": 1,
+          "alpha": 3.0
+        },
+        {
+          "fold": 2,
+          "alpha": 3.0
+        },
+        {
+          "fold": 3,
+          "alpha": 3.0
+        },
+        {
+          "fold": 4,
+          "alpha": 3.0
+        }
+      ]
+    },
+    "KRR_PRESAGE_Knowledge_35_selfDO": {
+      "all": {
+        "r_delta": 0.38874354404031275,
+        "r_sys": 0.3640908183867162,
+        "r_sys20": 0.5400288898736324,
+        "l2": 3.7308743001657816,
+        "centroid_acc": 0.6673605740311077,
+        "retrieval": 0.6434723296382229,
+        "top20_mse": 0.14633026020704282
+      },
+      "per_split": [
+        {
+          "fold": 0,
+          "alpha": 1.0
+        },
+        {
+          "fold": 1,
+          "alpha": 1.0
+        },
+        {
+          "fold": 2,
+          "alpha": 1.0
+        },
+        {
+          "fold": 3,
+          "alpha": 1.0
+        },
+        {
+          "fold": 4,
+          "alpha": 1.0
+        }
+      ]
+    }
+  },
+  "elapsed_sec": 581.894837141037
+}
