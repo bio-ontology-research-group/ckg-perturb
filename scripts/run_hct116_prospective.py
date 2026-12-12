@@ -13,6 +13,7 @@ Implements PROSPECTIVE_HCT116_CONTRACT.json strictly:
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import os
@@ -213,6 +214,9 @@ def run_single_fold(
     p_ug = krr_fit_predict(K_ug[:n_tr, :n_tr], K_ug[n_tr:, :n_tr], D_tr_top, a_ug)
     add_v("untyped_go_krr", p_ug, {"fold": fi, "alpha": a_ug})
     add_v("untyped_go_krr_selfDO", with_do(p_ug), {"fold": fi, "alpha": a_ug})
+    del K_ug, ug_folds
+    gc.collect()
+    print(f"  [HCT116 f{fi}] step 3/10 (Untyped GO) done ({time.time() - t_f:.0f}s)", flush=True)
 
     # Measure residual-agreement feature pruning fraction across the 7 CKG blocks on HCT116
     pruned_num, pruned_den = 0, 0
@@ -249,6 +253,16 @@ def run_single_fold(
     p_fl = krr_fit_predict(K_vi_full["flat_concat_goplus"][:n_tr, :n_tr], K_vi_full["flat_concat_goplus"][n_tr:, :n_tr], D_tr_top, a_fl)
     add_v("flat_concat_vi", p_fl, {"fold": fi, "alpha": a_fl})
     add_v("flat_concat_vi_selfDO", with_do(p_fl), {"fold": fi, "alpha": a_fl})
+    # Retain only VI blocks needed for fusion / Tier-MKL
+    keep_vi = set(CKG_PRESAGE_BLOCKS) | {"complex", "flat_non_cpx_goplus"}
+    for bk in list(K_vi_full.keys()):
+        if bk not in keep_vi:
+            del K_vi_full[bk]
+            for fk in K_vi_folds:
+                fk.pop(bk, None)
+    del K7, K_2b
+    gc.collect()
+    print(f"  [HCT116 f{fi}] step 4/10 (VI blocks) done ({time.time() - t_f:.0f}s)", flush=True)
 
     # 5. IDF-only blocks (primary 2-block Complex | flat GO IDF-only, Flat concat IDF-only, 7-block IDF-only)
     K_idf_full, K_idf_folds = fit_block_vi_fold(all_g, blks_g, needed_blocks, D_tr_full, inner_splits, use_vi=False)
@@ -269,6 +283,12 @@ def run_single_fold(
     pn = krr_fit_predict(Kn[:n_tr, :n_tr], Kn[n_tr:, :n_tr], D_tr_top, an)
     add_v("mkl_goplus_no_vi", pn, {"fold": fi, "w": wn, "alpha": an})
     add_v("mkl_goplus_no_vi_selfDO", with_do(pn), {"fold": fi, "w": wn, "alpha": an})
+    # Retain only IDF complex block needed for S5 (Tier-MKL + IDF Complex Portal)
+    K_idf_cpx_full = K_idf_full["complex"]
+    K_idf_cpx_folds = [fk["complex"] for fk in K_idf_folds]
+    del K_idf_full, K_idf_folds, K_2b_idf, Kn
+    gc.collect()
+    print(f"  [HCT116 f{fi}] step 5/10 (IDF blocks) done ({time.time() - t_f:.0f}s)", flush=True)
 
     # 6. Random 7-group MKL
     rand7_names = sorted(rand7_all.keys())
@@ -279,6 +299,9 @@ def run_single_fold(
     pr7 = krr_fit_predict(Kr7[:n_tr, :n_tr], Kr7[n_tr:, :n_tr], D_tr_top, ar7)
     add_v("random_7group_mkl_vi", pr7, {"fold": fi, "w": wr7, "alpha": ar7})
     add_v("random_7group_mkl_vi_selfDO", with_do(pr7), {"fold": fi, "w": wr7, "alpha": ar7})
+    del Kr7_full, Kr7_folds, Kr7, r7_f
+    gc.collect()
+    print(f"  [HCT116 f{fi}] step 6/10 (Rand7) done ({time.time() - t_f:.0f}s)", flush=True)
 
     # 7. Edge-only GO-Plus (include_ldefs=False)
     blks_e = {b: {g: blks_edge_all[b][g] for g in all_g} for b in GO_OBO_V1_BLOCKS}
@@ -288,6 +311,9 @@ def run_single_fold(
     pe = krr_fit_predict(Ke[:n_tr, :n_tr], Ke[n_tr:, :n_tr], D_tr_top, ae)
     add_v("mkl_go_edge_only_vi", pe, {"fold": fi, "w": we, "alpha": ae})
     add_v("mkl_go_edge_only_vi_selfDO", with_do(pe), {"fold": fi, "w": we, "alpha": ae})
+    del Ke_full, Ke_folds, Ke, blks_e
+    gc.collect()
+    print(f"  [HCT116 f{fi}] step 7/10 (Edge-only) done ({time.time() - t_f:.0f}s)", flush=True)
 
     # 8. GO-Plus SVD-128 & GenePert
     X_svd, _ = build_feature_matrix(all_g, blks_g["flat_concat_goplus"], tr_idx, min_train_df=2, max_train_df=250)
@@ -301,6 +327,8 @@ def run_single_fold(
     p_svd = krr_fit_predict(K_svd[:n_tr, :n_tr], K_svd[n_tr:, :n_tr], D_tr_top, a_svd)
     add_v("go_lsa_svd_krr", p_svd, {"fold": fi, "alpha": a_svd})
     add_v("go_lsa_svd_krr_selfDO", with_do(p_svd), {"fold": fi, "alpha": a_svd})
+    del K_svd, svd_folds, X_svd
+    gc.collect()
 
     if M_genept is not None:
         K_gp = linear_ridge_kernel_dense(M_genept[idx_order])
@@ -309,6 +337,9 @@ def run_single_fold(
         p_gp = krr_fit_predict(K_gp[:n_tr, :n_tr], K_gp[n_tr:, :n_tr], D_tr_top, a_gp)
         add_v("genepert_ridge", p_gp, {"fold": fi, "alpha": a_gp})
         add_v("genepert_ridge_selfDO", with_do(p_gp), {"fold": fi, "alpha": a_gp})
+        del K_gp, gp_folds
+        gc.collect()
+    print(f"  [HCT116 f{fi}] step 8/10 (SVD + GenePert) done ({time.time() - t_f:.0f}s)", flush=True)
 
     # 9. PRESAGE K35, F40, F40+CKG, F40+2blk, F40+MSigDBGO
     K_k35 = K_k35_all[np.ix_(idx_order, idx_order)]
@@ -355,12 +386,15 @@ def run_single_fold(
     K_msig8 = K_msig8_all[np.ix_(idx_order, idx_order)]
     p_ms, a_ms = _eval_blended_krr(K_f40, all_g, tr_idx, va_idx, D_tr_top, D_tr_full, inner_splits, lambda _idx, _D: K_msig8)
     add_v("KRR_PRESAGE_F40_plus_MSigDBGO_selfDO", with_do(p_ms), {"fold": fi, "alpha": a_ms})
+    del K_k35, k35_folds, K_f40, f40_folds, K_ckg5_full, K_blend5, b5_folds, K_2b_blend_part, K_blend2, b2_folds, K_msig8
+    gc.collect()
+    print(f"  [HCT116 f{fi}] step 9/10 (PRESAGE blends) done ({time.time() - t_f:.0f}s)", flush=True)
 
     # 10. Source-weighted PRESAGE F40 Tier-MKL + Complex Portal (+ flat GO + IDF Complex Portal)
     Kt_full: Dict[str, np.ndarray] = {t: K_tiers_all[t][np.ix_(idx_order, idx_order)] for t in TIER_NAMES}
     Kt_full["complex"] = K_vi_full["complex"]
     Kt_full["flat_non_cpx"] = K_vi_full["flat_non_cpx_goplus"]
-    Kt_full["complex_idf"] = K_idf_full["complex"]
+    Kt_full["complex_idf"] = K_idf_cpx_full
 
     tier_folds: List[Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]] = []
     for k_i, (itr, iva) in enumerate(inner_splits):
@@ -368,8 +402,10 @@ def run_single_fold(
         fk = {t: (Kt_full[t][np.ix_(itr, itr)], Kt_full[t][np.ix_(iva, itr)], ones_tr, ones_va) for t in TIER_NAMES}
         fk["complex"] = K_vi_folds[k_i]["complex"]
         fk["flat_non_cpx"] = K_vi_folds[k_i]["flat_non_cpx_goplus"]
-        fk["complex_idf"] = K_idf_folds[k_i]["complex"]
+        fk["complex_idf"] = K_idf_cpx_folds[k_i]
         tier_folds.append(fk)
+    del K_vi_full, K_vi_folds, K_idf_cpx_full, K_idf_cpx_folds
+    gc.collect()
 
     w_t, a_t = optimize_mkl_mse(inner_splits, tier_folds, D_tr_top, TIER_NAMES)
     Kt_comb = combine_kernels(Kt_full, w_t)
