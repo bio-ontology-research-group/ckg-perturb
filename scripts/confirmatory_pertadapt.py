@@ -1,31 +1,24 @@
 """Confirmatory Evaluation (Step 5): PertAdapt (BaiDing1234/PertAdapt) with Frozen
 HuggingFace genbio-ai/GB.Cell-3M Foundation Model + Ontology-Typed GO-Plus CKG Plug-in.
 
-Architecture faithfully reproduces GEARS_Model_Pert_Adapter_New_aido + PertAdapterNew
-from PertAdapt/AIDOCell/PertAdapter/gears/model_new.py:
+Architecture & loss faithfully reproduce GEARS_Model_Pert_Adapter_New_aido, PertAdapterNew,
+and adaptive DE+MSE loss_adapt from PertAdapt/AIDOCell/PertAdapter/gears/{model_new,utils}.py:
   1. Frozen genbio-ai/GB.Cell-3M (aido_cell_3m, 128-d per gene over OS_scRNA_gene_index.19264.tsv)
      computes cell-line basal gene representations from the control transcriptome (exact
      GenBioCellFoundation preprocessing with two read-depth tokens).
-  2. Learnable projection to_out: Linear(128, hidden_size) + normalization.
-  3. Perturbation graph GNN: Embedding(num_perts, hidden_size) -> SGConv(hidden_size, hidden_size, K=1)
-     over perturbation graph G_sim (untyped GO vs VI-weighted GO-Plus CKG vs curveball-shuffled CKG)
-     -> pert_fuse MLP.
+  2. Learnable projection to_out: Linear(128, hidden_size) + BatchNorm1d (bn_emb).
+  3. Perturbation graph GNN: Embedding(num_perts, hidden_size, max_norm=True) -> SGConv(K=1)
+     over perturbation graph G_sim (untyped GO vs inner_tr-fitted top-1000 VI GO-Plus CKG vs
+     curveball-shuffled CKG) -> pert_fuse MLP(H, H, H, batch_norm=True).
   4. PertAdapterNew: MultiheadAttention(hidden_size, nhead=8, batch_first=True) over readout genes
-     with graph attention mask Adjacency (untyped GO readout mask vs constitutive Complex Portal +
-     GO-Plus readout mask vs shuffled readout mask) + residual FFN.
-  5. Gene-specific decoder (recovery_w + indv_w1, indv_b1) outputting per-gene perturbation delta.
+     with graph attention mask Adjacency + residual FFN -> BatchNorm1d (bn_pert_base) -> ReLU.
+  5. Gene-specific decoder (recovery_w MLP(H, 2H, H, batch_norm=True) + indv_w1, indv_b1),
+     trained with published adaptive DE+MSE loss_adapt (utils.py:296-339).
 
-Implements CONFIRMATORY_CONTRACT.json v1.0.0 across all 4 contracted benchmarks:
-  - replogle_k562_essential (official GEARS split['test'], seeds 1 & 2)
-  - replogle_rpe1_essential (official GEARS split['test'], seeds 1 & 2)
-  - nadig_hepg2 (5 outer test folds 0..4, pre-May-2024 GO-Plus + GAF <= 20231231)
-  - nadig_jurkat (5 outer test folds 0..4, pre-May-2024 GO-Plus + GAF <= 20231231)
-
-Evaluates 4 variants (3 seeds each) on all metrics including PertAdapt Table 2 top20_mse:
-  - PertAdapt_GO_untyped
-  - PertAdapt_CKG
-  - PertAdapt_CKG_selfDO
-  - PertAdapt_Shuffled_CKG
+Zero inner-validation leakage: (inner_tr, inner_va) is split BEFORE constructing VI-weighted
+CKG/shuffled graphs, fitting both df filters and VI weights strictly on inner_tr and the
+exact 1,000 readout genes D_train_top[inner_tr]. Evaluates full factorial 6 variants (3 graphs
+x selfDO OFF/ON) across 3 seeds and saves per-seed metrics + aligned ensemble predictions.
 """
 from __future__ import annotations
 
@@ -217,9 +210,27 @@ class PertAdapterNew(nn.Module):
         return x
 
 
+class PertAdaptMLP(nn.Module):
+    """Exact MLP from PertAdapt/AIDOCell/PertAdapter/gears/model_new.py lines 17-35."""
+
+    def __init__(self, sizes: List[int], batch_norm: bool = True):
+        super().__init__()
+        layers: List[nn.Module] = []
+        for s in range(len(sizes) - 1):
+            layers.append(nn.Linear(sizes[s], sizes[s + 1]))
+            if batch_norm:
+                layers.append(nn.BatchNorm1d(sizes[s + 1]))
+            layers.append(nn.ReLU())
+        self.network = nn.Sequential(*layers[:-1])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.network(x)
+
+
 class PertAdaptGBCellNet(nn.Module):
-    """Faithful PertAdapt (GEARS_Model_Pert_Adapter_New_aido) operating on frozen GB.Cell-3M
-    basal gene embeddings + SGConv perturbation graph + PertAdapterNew + gene-specific decoder.
+    """Faithful PertAdapt (GEARS_Model_Pert_Adapter_New_aido, model_new.py:40-275) operating
+    on frozen GB.Cell-3M basal gene embeddings + bn_emb + SGConv + pert_fuse + PertAdapterNew +
+    bn_pert_base + ReLU transform + recovery_w + gene-specific linear decoder.
     """
 
     def __init__(
@@ -231,7 +242,6 @@ class PertAdaptGBCellNet(nn.Module):
         readout_attn_mask: torch.Tensor,
         hidden_size: int = 128,
         nhead: int = 8,
-        dropout: float = 0.2,
     ):
         super().__init__()
         self.num_genes = basal_emb_128.shape[0]
@@ -242,53 +252,63 @@ class PertAdaptGBCellNet(nn.Module):
         self.register_buffer("G_sim", edge_index)
         self.register_buffer("G_sim_weight", edge_weight)
 
-        # Frozen GB.Cell-3M -> trainable linear projection to_out (model_new.py line 129)
+        # Frozen GB.Cell-3M -> trainable linear projection to_out + BatchNorm1d bn_emb (lines 111, 129, 182)
         self.to_out = nn.Linear(basal_emb_128.shape[1], hidden_size)
-        self.norm_emb = nn.LayerNorm(hidden_size)
+        self.bn_emb = nn.BatchNorm1d(hidden_size)
 
-        # Perturbation embedding + SGConv over perturbation graph G_sim (model_new.py lines 72, 85-87)
+        # Perturbation embedding + SGConv over perturbation graph G_sim + pert_fuse MLP (lines 72, 79, 87)
         self.pert_emb = nn.Embedding(num_perts, hidden_size, max_norm=1.0)
         nn.init.normal_(self.pert_emb.weight, mean=0.0, std=0.05)
         self.sim_conv = SGConv(hidden_size, hidden_size, K=1, add_self_loops=True)
-        self.pert_fuse = nn.Sequential(
-            nn.Linear(hidden_size, hidden_size),
-            nn.LayerNorm(hidden_size),
-            nn.ReLU(),
-            nn.Dropout(dropout),
-            nn.Linear(hidden_size, hidden_size),
-            nn.ReLU(),
-        )
+        self.pert_fuse = PertAdaptMLP([hidden_size, hidden_size, hidden_size], batch_norm=True)
 
-        # PertAdapterNew (model_new.py lines 159, 278-314)
+        # PertAdapterNew + bn_pert_base + ReLU transform (lines 77, 112, 159, 223-230)
         self.pert_adapter = PertAdapterNew(d_model=hidden_size, nhead=nhead, attn_mask=readout_attn_mask)
-        self.norm_post = nn.LayerNorm(hidden_size)
+        self.bn_pert_base = nn.BatchNorm1d(hidden_size)
+        self.transform = nn.ReLU()
 
-        # Shared recovery MLP + gene-specific linear decoder (model_new.py lines 90-98, 229-238)
-        self.recovery_w = nn.Sequential(
-            nn.Linear(hidden_size, hidden_size * 2),
-            nn.LayerNorm(hidden_size * 2),
-            nn.ReLU(),
-            nn.Dropout(dropout),
-            nn.Linear(hidden_size * 2, hidden_size),
-        )
+        # Shared recovery MLP + gene-specific linear decoder (lines 90-98, 232-238)
+        self.recovery_w = PertAdaptMLP([hidden_size, hidden_size * 2, hidden_size], batch_norm=True)
         self.indv_w1 = nn.Parameter(torch.empty(self.num_genes, hidden_size))
         self.indv_b1 = nn.Parameter(torch.zeros(self.num_genes))
         nn.init.xavier_normal_(self.indv_w1)
 
     def forward(self, pert_ids: torch.Tensor) -> torch.Tensor:
         B = pert_ids.shape[0]
-        # 1. Basal GB.Cell-3M gene representations (1, N_ro, H) -> (B, N_ro, H)
-        exp_enc = self.norm_emb(self.to_out(self.basal_emb_128)).unsqueeze(0).expand(B, -1, -1)
-        # 2. Perturbation graph SGConv over all perturbations -> gather batch pert_ids
+        # 1. Basal GB.Cell-3M gene representations -> to_out -> bn_emb (model_new.py lines 176-182)
+        emb = self.to_out(self.basal_emb_128).unsqueeze(0).expand(B, -1, -1).reshape(B * self.num_genes, self.hidden_size)
+        emb = self.bn_emb(emb).reshape(B, self.num_genes, self.hidden_size)
+        # 2. Perturbation graph SGConv over all perturbations -> pert_fuse MLP (lines 193-221)
         all_p = self.sim_conv(self.pert_emb.weight, self.G_sim, self.G_sim_weight)
-        p_enc = self.pert_fuse(all_p[pert_ids]).unsqueeze(1)  # (B, 1, H)
-        # 3. PertAdapterNew graph-masked multi-head self-attention across readout genes
-        h = self.pert_adapter(exp_enc, p_enc)  # (B, N_ro, H)
-        h = F.relu(self.norm_post(h))
-        # 4. Gene-specific decoder -> predicted residual delta (B, N_ro)
-        out = self.recovery_w(h)  # (B, N_ro, H)
+        p_raw = all_p[pert_ids]
+        if B == 1:
+            p_enc = self.pert_fuse(torch.cat([p_raw, p_raw], dim=0))[:1].unsqueeze(1)
+        else:
+            p_enc = self.pert_fuse(p_raw).unsqueeze(1)  # (B, 1, H)
+        # 3. PertAdapterNew graph-masked multi-head self-attention -> bn_pert_base -> ReLU (lines 223-230)
+        h = self.pert_adapter(emb, p_enc).reshape(B * self.num_genes, self.hidden_size)
+        h = self.transform(self.bn_pert_base(h))
+        # 4. Shared recovery MLP + gene-specific decoder -> predicted residual delta (lines 232-238)
+        out = self.recovery_w(h).reshape(B, self.num_genes, self.hidden_size)
         delta = (out * self.indv_w1.unsqueeze(0)).sum(dim=-1) + self.indv_b1.unsqueeze(0)
         return delta
+
+
+def pertadapt_loss_adapt(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    de_idx_batch: torch.Tensor,
+) -> torch.Tensor:
+    """Exact adaptive DE + MSE loss_adapt from PertAdapt/AIDOCell/PertAdapter/gears/utils.py:296-339."""
+    losses_mse = F.mse_loss(pred, target)
+    pred_de = torch.gather(pred, 1, de_idx_batch)
+    targ_de = torch.gather(target, 1, de_idx_batch)
+    losses_de = F.mse_loss(pred_de, targ_de)
+    d_val = losses_de.detach()
+    m_val = losses_mse.detach()
+    w_de = (d_val + m_val) / d_val if float(d_val.item()) > 0.0 else 0.0
+    w_mse = (d_val + m_val) / m_val if float(m_val.item()) > 0.0 else 0.0
+    return w_de * losses_de + w_mse * losses_mse
 
 
 def train_and_predict_pertadapt(
@@ -304,24 +324,30 @@ def train_and_predict_pertadapt(
     batch_size: int = 32,
     lr: float = 1e-3,
     device: str = "cuda",
+    inner_tr: np.ndarray | None = None,
+    inner_va: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Train PertAdaptGBCellNet strictly on tr_idx with inner 15% validation early stopping
-    (zero test leakage!) and predict va_idx delta profiles.
+    """Train faithful PertAdaptGBCellNet with published loss_adapt strictly on inner_tr
+    with inner_va early stopping (zero test or inner_va leakage) and predict va_idx deltas.
     """
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    rng = np.random.default_rng(20261208 + seed)
-    perm = rng.permutation(len(tr_idx))
-    n_iv = max(16, int(0.15 * len(tr_idx)))
-    inner_va = tr_idx[perm[:n_iv]]
-    inner_tr = tr_idx[perm[n_iv:]]
+    if inner_tr is None or inner_va is None:
+        rng = np.random.default_rng(20261208 + seed)
+        perm = rng.permutation(len(tr_idx))
+        n_iv = max(16, int(0.15 * len(tr_idx)))
+        inner_va = tr_idx[perm[:n_iv]]
+        inner_tr = tr_idx[perm[n_iv:]]
 
     mu_tr = Y_all[inner_tr].mean(axis=0, keepdims=True)
     Y_res = (Y_all - mu_tr).astype(np.float32)
 
+    # Top-20 largest-|delta| readout gene indices computed STRICTLY on inner_tr and inner_va
+    de_tr_np = np.argsort(-np.abs(Y_all[inner_tr]), axis=1)[:, :20].astype(np.int64)
+    de_iv_np = np.argsort(-np.abs(Y_all[inner_va]), axis=1)[:, :20].astype(np.int64)
+
     ei, ew, num_perts = pert_graph
-    # Normalize positive edge weights per target node (standard SGConv stability)
     basal_t = torch.tensor(basal_emb_128, dtype=torch.float32, device=device)
     mask_t = torch.tensor(readout_mask, dtype=torch.float32, device=device)
 
@@ -333,7 +359,6 @@ def train_and_predict_pertadapt(
         readout_attn_mask=mask_t,
         hidden_size=128,
         nhead=8,
-        dropout=0.2,
     ).to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-2)
@@ -341,6 +366,8 @@ def train_and_predict_pertadapt(
 
     Y_tr_t = torch.tensor(Y_res[inner_tr], dtype=torch.float32, device=device)
     Y_iv_t = torch.tensor(Y_res[inner_va], dtype=torch.float32, device=device)
+    de_tr_t = torch.tensor(de_tr_np, dtype=torch.long, device=device)
+    de_iv_t = torch.tensor(de_iv_np, dtype=torch.long, device=device)
     itr_t = torch.tensor(inner_tr, dtype=torch.long, device=device)
     iva_t = torch.tensor(inner_va, dtype=torch.long, device=device)
     va_t = torch.tensor(va_idx, dtype=torch.long, device=device)
@@ -350,7 +377,6 @@ def train_and_predict_pertadapt(
     no_imp = 0
     n_tr = len(inner_tr)
 
-    # Use bf16 autocast on H200 tensor cores for fast, high-utilization training
     use_amp = device.startswith("cuda")
     for _ep in range(max_epochs):
         model.train()
@@ -362,7 +388,7 @@ def train_and_predict_pertadapt(
             opt.zero_grad()
             with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=use_amp):
                 pred = model(itr_t[b])
-                loss = F.mse_loss(pred, Y_tr_t[b])
+                loss = pertadapt_loss_adapt(pred.float(), Y_tr_t[b], de_tr_t[b])
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
             opt.step()
@@ -371,9 +397,8 @@ def train_and_predict_pertadapt(
         model.eval()
         with torch.no_grad():
             with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=use_amp):
-                # Evaluate in batches to keep peak VRAM clean
                 pv = torch.cat([model(iva_t[s : s + 64]) for s in range(0, len(iva_t), 64)], dim=0)
-                vloss = float(F.mse_loss(pv.float(), Y_iv_t).item())
+            vloss = float(pertadapt_loss_adapt(pv.float(), Y_iv_t, de_iv_t).item())
         if vloss < best_loss - 1e-6:
             best_loss = vloss
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -447,7 +472,24 @@ def run_dataset(dataset: str, seeds: List[int], device: str, out_dir: Path, smok
     eval_genes_all: List[str] = []
     fold_ids_all: List[int] = []
     no_cpx_all: List[bool] = []
+    untouched_all: List[bool] = []
     fold_pack = []
+
+    def _fit_graph_on_subset(all_g: List[str], blk_dict: Dict, fit_idx: np.ndarray, D_fit_top: np.ndarray):
+        Ks = {}
+        for b in ckg_block_names:
+            Xb, _ = build_feature_matrix(all_g, blk_dict[b], fit_idx, min_train_df=2, max_train_df=250)
+            _, wb = version_invariant_kernel_loo(Xb[fit_idx], D_fit_top, power=1.0, with_idf=True)
+            Ks[b] = apply_weighted_kernel(Xb, wb)
+        K_comb = (
+            1.0 * Ks["complex"]
+            + 0.7 * Ks["goplus_enriched_dir"]
+            + 0.35 * Ks["tax_go"]
+            + 0.25 * Ks["goplus_sharp_bridge"]
+            + 0.20 * Ks["reg1_goplus_unsigned"]
+            + 0.15 * Ks["goplus_ext"]
+        ) / 2.65
+        return kernel_to_pyg_top_k(K_comb, top_k=20)
 
     for f_i, fl in enumerate(folds):
         all_g = list(fl.train_genes) + list(fl.eval_genes)
@@ -461,37 +503,24 @@ def run_dataset(dataset: str, seeds: List[int], device: str, out_dir: Path, smok
         for g in fl.eval_genes:
             mates = any(len(ckg.complex_members[c] & tr_set) >= 2 for c in ckg.gene_complexes.get(g, ()))
             no_cpx_all.append(not mates)
+            untouched_all.append(f_i == 0)
         eval_genes_all.extend(fl.eval_genes)
         fold_ids_all.extend([f_i] * len(fl.eval_genes))
 
         g_go_untyped = load_txpert_static_graph(go_csv, all_g, top_k=20, norm_weights=False)
 
-        Ks, Ks_sh = {}, {}
-        for b in ckg_block_names:
-            Xb, _ = build_feature_matrix(all_g, blks_u[b], tr_idx, min_train_df=2, max_train_df=250)
-            _, wb = version_invariant_kernel_loo(Xb[tr_idx], fl.D_train_full, power=1.0, with_idf=True)
-            Ks[b] = apply_weighted_kernel(Xb, wb)
+        # Leak-free per-seed (inner_tr, inner_va) split BEFORE building VI graphs strictly on D_train_top[inner_tr]
+        seed_graphs = {}
+        for sd in seeds:
+            rng = np.random.default_rng(20261208 + sd)
+            perm = rng.permutation(n_tr)
+            n_iv = max(16, int(0.15 * n_tr))
+            inner_va = tr_idx[perm[:n_iv]]
+            inner_tr = tr_idx[perm[n_iv:]]
+            g_ckg_in = _fit_graph_on_subset(all_g, blks_u, inner_tr, fl.D_train_top[inner_tr])
+            g_shuf_in = _fit_graph_on_subset(all_g, shuf_u, inner_tr, fl.D_train_top[inner_tr])
+            seed_graphs[sd] = (inner_tr, inner_va, g_ckg_in, g_shuf_in)
 
-            Xbs, _ = build_feature_matrix(all_g, shuf_u[b], tr_idx, min_train_df=2, max_train_df=250)
-            _, wbs = version_invariant_kernel_loo(Xbs[tr_idx], fl.D_train_full, power=1.0, with_idf=True)
-            Ks_sh[b] = apply_weighted_kernel(Xbs, wbs)
-
-        K_ckg = (
-            1.0 * Ks["complex"]
-            + 0.7 * Ks["goplus_enriched_dir"]
-            + 0.35 * Ks["tax_go"]
-            + 0.25 * Ks["goplus_sharp_bridge"]
-            + 0.20 * Ks["reg1_goplus_unsigned"]
-            + 0.15 * Ks["goplus_ext"]
-        ) / 2.65
-        K_sh = (
-            1.0 * Ks_sh["complex"]
-            + 0.7 * Ks_sh["goplus_enriched_dir"]
-            + 0.35 * Ks_sh["tax_go"]
-            + 0.25 * Ks_sh["goplus_sharp_bridge"]
-            + 0.20 * Ks_sh["reg1_goplus_unsigned"]
-            + 0.15 * Ks_sh["goplus_ext"]
-        ) / 2.65
         fold_pack.append({
             "fold": fl,
             "tr_idx": tr_idx,
@@ -499,22 +528,31 @@ def run_dataset(dataset: str, seeds: List[int], device: str, out_dir: Path, smok
             "Y_all": Y_all,
             "mu_tr": mu_tr,
             "g_go": g_go_untyped,
-            "g_ckg": kernel_to_pyg_top_k(K_ckg, top_k=20),
-            "g_shuf": kernel_to_pyg_top_k(K_sh, top_k=20),
+            "seed_graphs": seed_graphs,
         })
 
     no_cpx_arr = np.array(no_cpx_all, dtype=bool)
+    untouched_arr = np.array(untouched_all, dtype=bool)
     npz_payload: Dict[str, np.ndarray] = {
         "genes": np.array(eval_genes_all, dtype=object),
         "fold_ids": np.array(fold_ids_all, dtype=np.int32),
+        "no_cpx_mask": no_cpx_arr,
+        "untouched_mask": untouched_arr,
+    }
+    pred_payload: Dict[str, np.ndarray] = {
+        "genes": np.array(eval_genes_all, dtype=object),
+        "fold_ids": np.array(fold_ids_all, dtype=np.int32),
+        "untouched_mask": untouched_arr,
         "no_cpx_mask": no_cpx_arr,
     }
 
     variants = [
         ("PertAdapt_GO_untyped", "g_go", ro_mask_go, False),
+        ("PertAdapt_GO_untyped_selfDO", "g_go", ro_mask_go, True),
         ("PertAdapt_CKG", "g_ckg", ro_mask_ckg, False),
         ("PertAdapt_CKG_selfDO", "g_ckg", ro_mask_ckg, True),
         ("PertAdapt_Shuffled_CKG", "g_shuf", ro_mask_shuf, False),
+        ("PertAdapt_Shuffled_CKG_selfDO", "g_shuf", ro_mask_shuf, True),
     ]
 
     raw_cache: Dict[str, List[List[np.ndarray]]] = {}
@@ -529,8 +567,11 @@ def run_dataset(dataset: str, seeds: List[int], device: str, out_dir: Path, smok
             for sd in seeds:
                 f_preds = []
                 for fp in fold_pack:
+                    inner_tr, inner_va, g_ckg_in, g_shuf_in = fp["seed_graphs"][sd]
+                    g_use = fp["g_go"] if gkey == "g_go" else (g_ckg_in if gkey == "g_ckg" else g_shuf_in)
                     p_va = train_and_predict_pertadapt(
-                        basal_emb_128, fp[gkey], rmask, fp["tr_idx"], fp["va_idx"], fp["Y_all"], seed=sd, device=device
+                        basal_emb_128, g_use, rmask, fp["tr_idx"], fp["va_idx"], fp["Y_all"],
+                        seed=sd, device=device, inner_tr=inner_tr, inner_va=inner_va,
                     )
                     f_preds.append(p_va)
                 seed_fold_preds.append(f_preds)
@@ -538,7 +579,7 @@ def run_dataset(dataset: str, seeds: List[int], device: str, out_dir: Path, smok
 
         seed_m_cats = []
         adj_seed_folds = []
-        for f_preds in seed_fold_preds:
+        for si, f_preds in enumerate(seed_fold_preds):
             per_m = {mk: [] for mk in METRIC_KEYS}
             adj_f = []
             for fp, p_raw in zip(fold_pack, f_preds):
@@ -552,32 +593,40 @@ def run_dataset(dataset: str, seeds: List[int], device: str, out_dir: Path, smok
                 for mk in METRIC_KEYS:
                     per_m[mk].append(m[mk])
             adj_seed_folds.append(adj_f)
-            seed_m_cats.append({mk: np.concatenate(per_m[mk]) for mk in METRIC_KEYS})
+            sm_cat = {mk: np.concatenate(per_m[mk]) for mk in METRIC_KEYS}
+            seed_m_cats.append(sm_cat)
+            for mk in METRIC_KEYS:
+                npz_payload[f"{vname}__seed{seeds[si]}__{mk}"] = sm_cat[mk]
 
         avg_m_cat = {mk: np.mean([sm[mk] for sm in seed_m_cats], axis=0) for mk in METRIC_KEYS}
         ens_per_m = {mk: [] for mk in METRIC_KEYS}
+        ens_preds_list = []
         for fi, fp in enumerate(fold_pack):
             p_ens = np.mean([adj_seed_folds[si][fi] for si in range(len(seeds))], axis=0)
+            ens_preds_list.append(p_ens.astype(np.float32))
             me = evaluate_predictions(p_ens, fp["fold"].D_eval_top, fp["mu_tr"])
             for mk in METRIC_KEYS:
                 ens_per_m[mk].append(me[mk])
         ens_m_cat = {mk: np.concatenate(ens_per_m[mk]) for mk in METRIC_KEYS}
+        pred_payload[f"{vname}__pred_ens"] = np.vstack(ens_preds_list)
 
         for mk in METRIC_KEYS:
             npz_payload[f"{vname}__{mk}"] = avg_m_cat[mk]
             npz_payload[f"{vname}_ens__{mk}"] = ens_m_cat[mk]
 
-        per_seed_s = [(summarize_metrics(sm), summarize_metrics(sm, no_cpx_arr)) for sm in seed_m_cats]
+        per_seed_s = [(summarize_metrics(sm), summarize_metrics(sm, no_cpx_arr), summarize_metrics(sm, untouched_arr)) for sm in seed_m_cats]
         mean_all = {k: float(np.mean([ps[0][k] for ps in per_seed_s])) for k in METRIC_KEYS}
         std_all = {k: float(np.std([ps[0][k] for ps in per_seed_s])) for k in METRIC_KEYS}
         mean_nc = {k: float(np.mean([ps[1][k] for ps in per_seed_s])) for k in METRIC_KEYS}
+        mean_un = {k: float(np.mean([ps[2][k] for ps in per_seed_s])) for k in METRIC_KEYS}
         ens_all = summarize_metrics(ens_m_cat)
         ens_nc = summarize_metrics(ens_m_cat, no_cpx_arr)
+        ens_un = summarize_metrics(ens_m_cat, untouched_arr)
         print(
-            f"  [{dataset:24s}] {vname:24s} | r_sys={mean_all['r_sys']:.4f}±{std_all['r_sys']:.4f} "
-            f"r_s20={mean_all['r_sys20']:.4f} r_d={mean_all['r_delta']:.4f} cent={mean_all['centroid_acc']:.4f} "
-            f"retr={mean_all['retrieval']:.4f} L2={mean_all['l2']:.3f} top20MSE={mean_all['top20_mse']:.4f} | "
-            f"noCPX r_sys={mean_nc['r_sys']:.4f} (ens r_sys={ens_all['r_sys']:.4f})",
+            f"  [{dataset:24s}] {vname:28s} | r_sys={mean_all['r_sys']:.4f}±{std_all['r_sys']:.4f} "
+            f"un_r_sys={mean_un['r_sys']:.4f} r_s20={mean_all['r_sys20']:.4f} r_d={mean_all['r_delta']:.4f} "
+            f"cent={mean_all['centroid_acc']:.4f} retr={mean_all['retrieval']:.4f} L2={mean_all['l2']:.3f} "
+            f"top20MSE={mean_all['top20_mse']:.4f} | noCPX r_sys={mean_nc['r_sys']:.4f}",
             flush=True,
         )
         rows.append({
@@ -588,24 +637,30 @@ def run_dataset(dataset: str, seeds: List[int], device: str, out_dir: Path, smok
             "mean_all": mean_all,
             "std_all": std_all,
             "mean_no_cpx": mean_nc,
+            "mean_untouched": mean_un,
             "ens_all": ens_all,
             "ens_no_cpx": ens_nc,
+            "ens_untouched": ens_un,
         })
 
     out_dir.mkdir(parents=True, exist_ok=True)
     out_json = out_dir / f"pertadapt_confirmatory_{dataset}.json"
     out_npz = out_dir / f"pertadapt_confirmatory_{dataset}_per_pert.npz"
+    out_pred_npz = out_dir / f"pertadapt_confirmatory_{dataset}_predictions.npz"
     out_json.write_text(json.dumps({
         "dataset": dataset,
+        "protocol_version": "v2_faithful_loss_adapt_zero_inner_val_leakage",
         "backbone": "genbio-ai/GB.Cell-3M",
         "n_gbcell_mapped_readouts": n_mapped,
         "n_obs": len(eval_genes_all),
+        "n_untouched": int(untouched_arr.sum()),
         "n_no_cpx": int(no_cpx_arr.sum()),
         "elapsed_sec": round(time.time() - t0, 1),
         "rows": rows,
     }, indent=2))
     np.savez_compressed(out_npz, **npz_payload)
-    print(f"Saved {out_json} and {out_npz} ({time.time() - t0:.1f}s)", flush=True)
+    np.savez_compressed(out_pred_npz, **pred_payload)
+    print(f"Saved {out_json}, {out_npz}, and {out_pred_npz} ({time.time() - t0:.1f}s)", flush=True)
     return {"rows": rows}
 
 

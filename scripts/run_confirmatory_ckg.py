@@ -1,14 +1,12 @@
 """Confirmatory Evaluation (Step 2): Frozen CKG-Pert v1.0, Controlled Ablations,
-Linear/STRING/Cross-Screen Baselines, and Complex-Held-Out OOD Evaluation.
-
-Implements CONFIRMATORY_CONTRACT.json v1.0.0 (frozen at Git commit 25e16157 prior to
-touching any confirmatory test split). Every benchmark's untouched test split is scored
-ONCE with frozen hyperparameters and zero test leakage.
+Exact Ahlmann-Eltze Two-Sided LPM, True Non-Overwriting Flat & Random-Grouping Controls,
+True go.obo-Only (include_ldefs=False) Ablation, Matched Top-1000 VI, Component-Grouped
+OOD Inner CV, and Full Factorial On-Target Knockdown Crossing.
 
 Saves:
-  - <out_dir>/ckg_confirmatory_<dataset>.json  (summaries, per-fold metrics, learned MKL weights)
-  - <out_dir>/ckg_confirmatory_<dataset>_per_pert.npz  (per-perturbation metric vectors + gene IDs
-    for exact paired gene-cluster bootstrap 95% CIs and Holm-Bonferroni sign-flip p-values)
+  - <out_dir>/ckg_confirmatory_<dataset>.json
+  - <out_dir>/ckg_confirmatory_<dataset>_per_pert.npz (metrics, strata, untouched_mask, component_ids)
+  - <out_dir>/ckg_confirmatory_<dataset>_predictions.npz (aligned raw predictions & observed deltas)
 """
 from __future__ import annotations
 
@@ -27,16 +25,6 @@ PKG_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(PKG_DIR))
 
 from ckg_perturb.config import get_paths
-
-PATHS = get_paths()
-GO_PLUS_2025 = PATHS.go_plus_2025
-GO_PLUS_2023 = PATHS.go_plus_2023
-GAF = PATHS.gaf
-CPX = PATHS.complex_portal
-OMNI = PATHS.omnipath
-STRING_PARQUET = PATHS.string_parquet
-DEFAULT_OUT = PATHS.results_dir / "confirmatory"
-
 from ckg_perturb.ontology import OntologyCKG, CKG_V1_BLOCKS, GO_OBO_V1_BLOCKS
 from ckg_perturb.datasets import (
     PerturbFold,
@@ -47,6 +35,7 @@ from ckg_perturb.datasets import (
 )
 from ckg_perturb.metrics import evaluate_predictions, summarize_metrics
 from ckg_perturb.models import (
+    ahlmann_eltze_lpm_fit_predict,
     build_feature_matrix,
     idf_cosine_kernel,
     version_invariant_kernel_loo,
@@ -57,21 +46,43 @@ from ckg_perturb.models import (
     combine_kernels,
     select_single_alpha_mse,
     optimize_mkl_mse,
+    make_random_feature_partition,
+    make_component_grouped_inner_splits,
 )
+
+PATHS = get_paths()
+GO_PLUS_2025 = PATHS.go_plus_2025
+GO_PLUS_2023 = PATHS.go_plus_2023
+GAF = PATHS.gaf
+CPX = PATHS.complex_portal
+OMNI = PATHS.omnipath
+STRING_PARQUET = PATHS.string_parquet
+DEFAULT_OUT = PATHS.results_dir / "confirmatory"
 
 METRIC_KEYS = ("r_delta", "r_sys", "r_sys20", "l2", "centroid_acc", "retrieval", "top20_mse")
 ALPHAS_FULL = (0.1, 0.3, 0.6, 1.0, 2.0, 3.0, 6.0, 10.0)
+PRED_SAVE_VARIANTS = {
+    "ckg_pert",
+    "ckg_pert_no_selfdo",
+    "ckg_pert_top1000",
+    "flat_concat_vi",
+    "random_7group_mkl_vi",
+    "complex_only_vi",
+    "mkl_go_obo_true_vi",
+    "lpm_selftrained_exact",
+}
 
 
 def load_string_feats(genes: List[str], top_k: int = 30) -> Dict[str, Dict[str, float]]:
-    """STRINGdb v11.5 top-k normalized neighbors (identical to TxPert public graph)."""
+    """Load STRING v11.5 human protein association neighbors for the gene set."""
+    if not STRING_PARQUET.exists():
+        return {g: {} for g in genes}
     df = pd.read_parquet(STRING_PARQUET)
-    src_col = "regulator" if "regulator" in df.columns else "source"
-    w_col = "importance" if "importance" in df.columns else "weight"
+    c_src = "regulator" if "regulator" in df.columns else "source"
+    c_w = "weight" if "weight" in df.columns else "importance"
     gset = set(genes)
-    sub = df[df["target"].isin(gset) | df[src_col].isin(gset)]
     adj: Dict[str, List[Tuple[str, float]]] = {}
-    for s, t, w in zip(sub[src_col].values, sub["target"].values, sub[w_col].values):
+    for s, t, w in zip(df[c_src].astype(str), df["target"].astype(str), df[c_w]):
         w = float(w)
         if w <= 0:
             continue
@@ -95,7 +106,7 @@ def other_screen_kernel(genes: List[str], source_datasets: List[str]) -> np.ndar
     n = len(genes)
     K_sum = np.zeros((n, n), dtype=np.float64)
     for ds in source_datasets:
-        z = np.load(ds_mod.GEARS_DIR / ds / "pseudobulk.npz", allow_pickle=True)
+        z = np.load(PATHS.gears_dir / ds / "pseudobulk.npz", allow_pickle=True)
         oconds = [str(c).replace("+ctrl", "") for c in z["conditions"]]
         oraw = z["P"].astype(np.float64)
         ocpos = {c: i for i, c in enumerate(oconds)}
@@ -111,8 +122,8 @@ def other_screen_kernel(genes: List[str], source_datasets: List[str]) -> np.ndar
     return K_sum / float(max(len(source_datasets), 1))
 
 
-def fit_predict_lpm_selftrained(fold: PerturbFold) -> Tuple[np.ndarray, int]:
-    """Ahlmann-Eltze (2025) linear perturbation model using training co-expression embeddings."""
+def fit_predict_svd_cos_krr(fold: PerturbFold) -> Tuple[np.ndarray, int]:
+    """One-sided cosine KRR over top-32 training readout SVD embeddings (retained for audit)."""
     all_genes = list(fold.train_genes) + list(fold.eval_genes)
     n_tr = len(fold.train_genes)
     tr_idx = np.arange(n_tr)
@@ -150,20 +161,51 @@ def fit_predict_lpm_selftrained(fold: PerturbFold) -> Tuple[np.ndarray, int]:
     return pred, cov
 
 
+def _complex_component_map(genes: List[str], ckg: OntologyCKG) -> Dict[str, str]:
+    """Assign each gene to its Complex Portal connected component ID (singletons stay GENE:<g>)."""
+    gset = set(genes)
+    parent: Dict[str, str] = {g: g for g in gset}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for g in gset:
+        for cpx in ckg.gene_complexes.get(g, ()):
+            for m in (ckg.complex_members.get(cpx, ()) & gset):
+                union(g, m)
+
+    return {g: f"COMP:{find(g)}" for g in gset}
+
+
 def run_benchmark(
     ds_name: str,
     folds: List[PerturbFold],
     ckg: OntologyCKG,
+    ckg_obo: OntologyCKG,
     source_screens: List[str],
     out_dir: Path,
+    component_grouped_inner: bool = False,
 ) -> Dict:
     t0 = time.time()
-    print(f"\n================ CONFIRMATORY: {ds_name} ({len(folds)} splits) ================", flush=True)
+    print(f"\n================ CONFIRMATORY v2: {ds_name} ({len(folds)} splits, comp_inner={component_grouped_inner}) ================", flush=True)
 
-    # Universe of genes across all splits for one-time ontology & STRING extraction
     all_u_genes = sorted({g for fl in folds for g in (fl.train_genes + fl.eval_genes)})
     blks_all = ckg.extract_ckg_v1_blocks(all_u_genes)
-    # Curveball-shuffled version of the 7 frozen CKG v1.0 blocks (preserving exact degree sequences)
+    # True go.obo-only extraction (ZERO GO-Plus logicalDefinitionAxioms in part_of/occurs_in/mech_go_reg!)
+    blks_obo_true = ckg_obo.extract_ckg_v1_blocks(all_u_genes)
+    obo_true_prefixed = {f"obo_true_{b}": blks_obo_true[b] for b in GO_OBO_V1_BLOCKS}
+    # Membership-preserving random 7-group partition of exact concatenated 7-block features
+    rand7_all = make_random_feature_partition(all_u_genes, blks_all["flat_concat_goplus"], n_groups=7, seed=20261208)
+    rand7_names = sorted(rand7_all.keys())
+    # Curveball-shuffled 7 CKG blocks (preserving exact row & column degrees)
     shuf_blks_all = {
         f"shuf_{b}": curveball_shuffle_features(all_u_genes, blks_all[b], seed=20261208 + i)
         for i, b in enumerate(CKG_V1_BLOCKS)
@@ -171,34 +213,62 @@ def run_benchmark(
     str_feats_all = load_string_feats(all_u_genes, top_k=30)
     K_other_u = other_screen_kernel(all_u_genes, source_screens) if source_screens else None
     u2i = {g: i for i, g in enumerate(all_u_genes)}
+    comp_map_u = _complex_component_map(all_u_genes, ckg)
 
-    # Collect per-variant per-perturbation metric vectors across all folds/seeds
     variant_names = [
         "train_mean",
-        "lpm_selftrained",
-        "lpm_selftrained_selfDO",
+        "lpm_selftrained_exact",
+        "lpm_selftrained_exact_selfDO",
+        "svd_cos_krr",
+        "svd_cos_krr_selfDO",
         "untyped_go_krr",
+        "untyped_go_krr_selfDO",
+        "complex_only_vi",
+        "complex_only_vi_selfDO",
+        "cpx_plus_direct_go_vi",
+        "cpx_plus_direct_go_vi_selfDO",
         "flat_goplus_vi",
-        "mkl_go_obo_vi",
+        "flat_concat_vi",
+        "flat_concat_vi_selfDO",
+        "flat_concat_blocknorm_equal",
+        "flat_concat_blocknorm_equal_selfDO",
+        "random_7group_mkl_vi",
+        "random_7group_mkl_vi_selfDO",
+        "mkl_go_obo_true_vi",
+        "mkl_go_obo_true_vi_selfDO",
         "mkl_goplus_no_vi",
+        "mkl_goplus_no_vi_selfDO",
         "ckg_pert_no_selfdo",
         "ckg_pert",
+        "ckg_pert_top1000_no_selfdo",
+        "ckg_pert_top1000",
         "shuffled_ckg",
+        "shuffled_ckg_selfDO",
         "string_only",
+        "string_only_selfDO",
         "string_plus_untyped_go",
+        "string_plus_untyped_go_selfDO",
+        "string_plus_ckg_pert_no_selfdo",
         "string_plus_ckg_pert",
         "track_b_other_only",
+        "track_b_other_only_selfDO",
+        "track_b_other_plus_ckg_pert_no_selfdo",
         "track_b_other_plus_ckg_pert",
     ]
     per_var_metrics: Dict[str, Dict[str, List[np.ndarray]]] = {
         v: {mk: [] for mk in METRIC_KEYS} for v in variant_names
     }
     per_var_details: Dict[str, List[Dict]] = {v: [] for v in variant_names}
+    saved_preds: Dict[str, List[np.ndarray]] = {v: [] for v in PRED_SAVE_VARIANTS}
+    obs_deltas_all: List[np.ndarray] = []
+    mu_tr_all: List[np.ndarray] = []
 
     eval_genes_all: List[str] = []
     fold_ids_all: List[int] = []
     no_cpx_all: List[bool] = []
     has_cpx_all: List[bool] = []
+    untouched_all: List[bool] = []
+    comp_ids_all: List[str] = []
     lpm_cov_total = 0
 
     for f_i, fold in enumerate(folds):
@@ -213,34 +283,50 @@ def run_benchmark(
         top_readouts = [fold.readout_genes[i] for i in fold.top_idx]
         mu_tr = Y_tr.mean(axis=0)
 
-        # Strata masks for this split
+        obs_deltas_all.append(Y_ev.astype(np.float32))
+        mu_tr_all.append(np.broadcast_to(mu_tr[None, :], Y_ev.shape).astype(np.float32))
+
         tr_set = set(fold.train_genes)
+        # Strictly untouched split indicator (0 overlap with Gate 1 train or val):
+        # - K562/RPE1 essential: seed 1 (f_i == 0) test had 0 overlap with Gate 1 seed-1 train
+        # - Nadig HepG2/Jurkat & Replogle GWPS: fold 0 (f_i == 0) was NEVER in Gate 1 train {2,3,4} or val {1}
+        # - GWPS CPX-OOD: all outer folds (0..4) partition components atomically; f_i == 0 is fold 0
+        is_untouched_fold = (f_i == 0)
         for g in fold.eval_genes:
             mates = any(len(ckg.complex_members[c] & tr_set) >= 2 for c in ckg.gene_complexes.get(g, ()))
             no_cpx_all.append(not mates)
             has_cpx_all.append(bool(ckg.gene_complexes.get(g)))
+            untouched_all.append(is_untouched_fold)
+            comp_ids_all.append(comp_map_u[g])
         eval_genes_all.extend(fold.eval_genes)
         fold_ids_all.extend([f_i] * len(fold.eval_genes))
 
-        # Inner 3-fold split strictly inside tr_idx (frozen seed 20261208 + f_i)
-        rng = np.random.default_rng(20261208 + f_i)
-        perm = rng.permutation(n_tr)
+        # Inner 3-fold CV strictly inside tr_idx (component-grouped on CPX-OOD!)
         n_inner = 3
-        inner_splits = [
-            (np.concatenate([perm[j::n_inner] for j in range(n_inner) if j != f]), perm[f::n_inner])
-            for f in range(n_inner)
-        ]
+        if component_grouped_inner:
+            inner_splits, _ = make_component_grouped_inner_splits(
+                fold.train_genes, ckg.gene_complexes, ckg.complex_members, n_splits=n_inner, seed=20261208 + f_i
+            )
+        else:
+            rng = np.random.default_rng(20261208 + f_i)
+            perm = rng.permutation(n_tr)
+            inner_splits = [
+                (np.concatenate([perm[j::n_inner] for j in range(n_inner) if j != f]), perm[f::n_inner])
+                for f in range(n_inner)
+            ]
 
-        # Build feature block dictionary for this split's gene ordering
         blk_reg: Dict[str, Dict[str, Dict[str, float]]] = {
             **{k: blks_all[k] for k in blks_all},
+            **obo_true_prefixed,
+            **rand7_all,
             **shuf_blks_all,
             "string": str_feats_all,
         }
-        k_cache: Dict[Tuple[str, bool], Tuple[np.ndarray, List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]]] = {}
+        # Cache key: (bname, use_vi, vi_source) where vi_source in ("full", "top1000")
+        k_cache: Dict[Tuple[str, bool, str], Tuple[np.ndarray, List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]]] = {}
 
-        def get_k(bname: str, use_vi: bool):
-            key = (bname, use_vi)
+        def get_k(bname: str, use_vi: bool, vi_source: str = "full"):
+            key = (bname, use_vi, vi_source)
             if key in k_cache:
                 return k_cache[key]
             if bname == "_other":
@@ -254,18 +340,20 @@ def run_benchmark(
                 ]
                 k_cache[key] = (K_full, inl)
                 return K_full, inl
+
+            D_tr_vi = fold.D_train_top if vi_source == "top1000" else fold.D_train_full
             Xb, _ = build_feature_matrix(all_genes, blk_reg[bname], tr_idx, min_train_df=2, max_train_df=250)
             if use_vi:
-                _, w = version_invariant_kernel_loo(Xb[tr_idx], fold.D_train_full, power=1.0, use_odds=False, with_idf=True)
+                _, w = version_invariant_kernel_loo(Xb[tr_idx], D_tr_vi, power=1.0, use_odds=False, with_idf=True)
                 K_full = apply_weighted_kernel(Xb, w)
             else:
                 K_full = idf_cosine_kernel(Xb, tr_idx)
             X_tr = Xb[tr_idx]
-            D_tr = fold.D_train_full
             inl = []
             for itr, iva in inner_splits:
+                # Re-filter df strictly on inner training split when building inner kernels
                 if use_vi:
-                    _, wi = version_invariant_kernel_loo(X_tr[itr], D_tr[itr], power=1.0, use_odds=False, with_idf=True)
+                    _, wi = version_invariant_kernel_loo(X_tr[itr], D_tr_vi[itr], power=1.0, use_odds=False, with_idf=True)
                     Ki = apply_weighted_kernel(X_tr, wi)
                 else:
                     Ki = idf_cosine_kernel(X_tr, itr)
@@ -279,82 +367,138 @@ def run_benchmark(
             for mk in METRIC_KEYS:
                 per_var_metrics[vname][mk].append(m[mk])
             per_var_details[vname].append({"fold": f_i, "name": fold.name, "summary": summarize_metrics(m), **info})
+            if vname in saved_preds:
+                saved_preds[vname].append(pred_va.astype(np.float32))
 
-        def run_krr(vname: str, bspecs: List[Tuple[str, bool]], self_do: bool = False):
+        def run_krr_pair(
+            vname_base: str,
+            vname_do: Optional[str],
+            bspecs: List[Tuple[str, bool]],
+            vi_source: str = "full",
+            fixed_weights: Optional[Dict[str, float]] = None,
+        ):
             Ks_full = {}
             fold_Ks = [{} for _ in range(n_inner)]
             bnames = []
             for bname, use_vi in bspecs:
-                Kf, inl = get_k(bname, use_vi)
+                Kf, inl = get_k(bname, use_vi, vi_source=vi_source)
                 Ks_full[bname] = Kf
                 for fi in range(n_inner):
                     fold_Ks[fi][bname] = inl[fi]
                 bnames.append(bname)
-            if len(bnames) == 1:
+            if fixed_weights is not None:
+                w_sel = dict(fixed_weights)
+                # Build combined inner folds under fixed weights and tune alpha by exact MSE
+                eq_fold_Ks = []
+                for fi in range(n_inner):
+                    Ktr_c = sum(w_sel[b] * fold_Ks[fi][b][0] for b in bnames) / sum(w_sel.values())
+                    Kva_c = sum(w_sel[b] * fold_Ks[fi][b][1] for b in bnames) / sum(w_sel.values())
+                    eq_fold_Ks.append({"_eq": (Ktr_c, Kva_c, np.diag(Ktr_c), np.ones(Kva_c.shape[0]))})
+                a_sel = select_single_alpha_mse(inner_splits, eq_fold_Ks, Y_tr, "_eq", alphas_full=ALPHAS_FULL)
+            elif len(bnames) == 1:
                 w_sel = {bnames[0]: 1.0}
                 a_sel = select_single_alpha_mse(inner_splits, fold_Ks, Y_tr, bnames[0], alphas_full=ALPHAS_FULL)
             else:
                 w_sel, a_sel = optimize_mkl_mse(inner_splits, fold_Ks, Y_tr, bnames, cos_norm=False, alphas_full=ALPHAS_FULL)
             K_comb = combine_kernels(Ks_full, w_sel, cos_norm=False)
             pred = krr_fit_predict(K_comb[np.ix_(tr_idx, tr_idx)], K_comb[np.ix_(va_idx, tr_idx)], Y_tr, a_sel)
-            if self_do:
-                pred = apply_self_knockdown_intervention(pred, fold.eval_genes, top_readouts, fold.train_genes, Y_tr)
-            record(vname, pred, {"alpha": a_sel, "w": w_sel})
+            record(vname_base, pred, {"alpha": a_sel, "w": w_sel})
+            if vname_do is not None:
+                pred_do = apply_self_knockdown_intervention(pred, fold.eval_genes, top_readouts, fold.train_genes, Y_tr)
+                record(vname_do, pred_do, {"alpha": a_sel, "w": w_sel})
             return pred, w_sel, a_sel
 
-        # 1. train_mean
+        # 1. Constant train mean
         record("train_mean", np.broadcast_to(mu_tr[None, :], Y_ev.shape).copy(), {})
 
-        # 2. lpm_selftrained (+ selfDO)
-        pred_lpm, cov = fit_predict_lpm_selftrained(fold)
+        # 2. Exact Ahlmann-Eltze (2025) two-sided linear perturbation model (+ selfDO)
+        pred_lpm_ex, (ra_lpm, rb_lpm) = ahlmann_eltze_lpm_fit_predict(
+            fold.D_train_full, Y_tr, fold.train_genes, fold.eval_genes,
+            fold.readout_genes, fold.top_idx, inner_splits, pca_dim=10,
+        )
+        record("lpm_selftrained_exact", pred_lpm_ex, {"ridge_A": ra_lpm, "ridge_B": rb_lpm})
+        record(
+            "lpm_selftrained_exact_selfDO",
+            apply_self_knockdown_intervention(pred_lpm_ex, fold.eval_genes, top_readouts, fold.train_genes, Y_tr),
+            {"ridge_A": ra_lpm, "ridge_B": rb_lpm},
+        )
+
+        # 3. One-sided SVD cosine KRR (previous variant, accurately named)
+        pred_svd, cov = fit_predict_svd_cos_krr(fold)
         lpm_cov_total += cov
-        record("lpm_selftrained", pred_lpm, {"coverage": cov})
-        pred_lpm_do = apply_self_knockdown_intervention(pred_lpm, fold.eval_genes, top_readouts, fold.train_genes, Y_tr)
-        record("lpm_selftrained_selfDO", pred_lpm_do, {"coverage": cov})
+        record("svd_cos_krr", pred_svd, {"coverage": cov})
+        record(
+            "svd_cos_krr_selfDO",
+            apply_self_knockdown_intervention(pred_svd, fold.eval_genes, top_readouts, fold.train_genes, Y_tr),
+            {"coverage": cov},
+        )
 
-        # 3. untyped_go_krr (IDF-cosine, no VI)
-        run_krr("untyped_go_krr", [("untyped_go", False)], self_do=False)
+        # 4. Untyped GO KRR (+ selfDO)
+        run_krr_pair("untyped_go_krr", "untyped_go_krr_selfDO", [("untyped_go", False)])
 
-        # 4. flat_goplus_vi (identical materialized facts, NO block separation, WITH VI)
-        run_krr("flat_goplus_vi", [("flat_all_goplus", True)], self_do=False)
+        # 5. Complex-only & Complex + Direct GO isolation controls (R1.8)
+        run_krr_pair("complex_only_vi", "complex_only_vi_selfDO", [("complex", True)])
+        run_krr_pair("cpx_plus_direct_go_vi", "cpx_plus_direct_go_vi_selfDO", [("complex", True), ("direct_go", True)])
 
-        # 5. mkl_go_obo_vi (go.obo + Complex Portal MKL + VI, NO GO-Plus)
-        run_krr("mkl_go_obo_vi", [(b, True) for b in GO_OBO_V1_BLOCKS], self_do=False)
+        # 6. Flat comparators: legacy flat_all_goplus + true non-overwriting flat_concat_vi (R1.7) + equal-weight 7-block average (R1.8)
+        run_krr_pair("flat_goplus_vi", None, [("flat_all_goplus", True)])
+        run_krr_pair("flat_concat_vi", "flat_concat_vi_selfDO", [("flat_concat_goplus", True)])
+        run_krr_pair(
+            "flat_concat_blocknorm_equal",
+            "flat_concat_blocknorm_equal_selfDO",
+            [(b, True) for b in CKG_V1_BLOCKS],
+            fixed_weights={b: 1.0 for b in CKG_V1_BLOCKS},
+        )
 
-        # 6. mkl_goplus_no_vi (7-block GO-Plus CKG MKL, NO VI)
-        run_krr("mkl_goplus_no_vi", [(b, False) for b in CKG_V1_BLOCKS], self_do=False)
+        # 7. Membership-preserving random 7-group MKL control (R1.8)
+        run_krr_pair("random_7group_mkl_vi", "random_7group_mkl_vi_selfDO", [(b, True) for b in rand7_names])
 
-        # 7 & 8. ckg_pert_no_selfdo and ckg_pert (FROZEN CKG-Pert v1.0!)
-        pred_ckg, w_ckg, a_ckg = run_krr("ckg_pert_no_selfdo", [(b, True) for b in CKG_V1_BLOCKS], self_do=False)
-        pred_ckg_do = apply_self_knockdown_intervention(pred_ckg, fold.eval_genes, top_readouts, fold.train_genes, Y_tr)
-        record("ckg_pert", pred_ckg_do, {"alpha": a_ckg, "w": w_ckg})
+        # 8. True go.obo-only MKL (include_ldefs=False, ZERO GO-Plus restrictions!) (R1.14)
+        run_krr_pair("mkl_go_obo_true_vi", "mkl_go_obo_true_vi_selfDO", [(f"obo_true_{b}", True) for b in GO_OBO_V1_BLOCKS])
 
-        # 9. shuffled_ckg (degree-preserving curveball-shuffled 7-block CKG + VI + MKL)
-        run_krr("shuffled_ckg", [(f"shuf_{b}", True) for b in CKG_V1_BLOCKS], self_do=False)
+        # 9. MKL GO-Plus without VI (+ selfDO)
+        run_krr_pair("mkl_goplus_no_vi", "mkl_goplus_no_vi_selfDO", [(b, False) for b in CKG_V1_BLOCKS])
 
-        # 10-12. STRING + GO/CKG fusion
-        run_krr("string_only", [("string", False)], self_do=False)
-        run_krr("string_plus_untyped_go", [("string", False), ("untyped_go", False)], self_do=False)
-        run_krr("string_plus_ckg_pert", [("string", False)] + [(b, True) for b in CKG_V1_BLOCKS], self_do=True)
+        # 10. CKG-Pert (full-transcriptome VI & matched top-1000-readout VI) (R1.9, R1.13)
+        run_krr_pair("ckg_pert_no_selfdo", "ckg_pert", [(b, True) for b in CKG_V1_BLOCKS], vi_source="full")
+        run_krr_pair("ckg_pert_top1000_no_selfdo", "ckg_pert_top1000", [(b, True) for b in CKG_V1_BLOCKS], vi_source="top1000")
 
-        # 13-14. Track B cross-screen continuous kernel + CKG-Pert
+        # 11. Curveball degree-preserving shuffled CKG (+ selfDO)
+        run_krr_pair("shuffled_ckg", "shuffled_ckg_selfDO", [(f"shuf_{b}", True) for b in CKG_V1_BLOCKS])
+
+        # 12. STRING fusion with factorial selfDO crossing (R1.9)
+        run_krr_pair("string_only", "string_only_selfDO", [("string", False)])
+        run_krr_pair("string_plus_untyped_go", "string_plus_untyped_go_selfDO", [("string", False), ("untyped_go", False)])
+        run_krr_pair(
+            "string_plus_ckg_pert_no_selfdo",
+            "string_plus_ckg_pert",
+            [("string", False)] + [(b, True) for b in CKG_V1_BLOCKS],
+        )
+
+        # 13. Track B cross-screen fusion with factorial selfDO crossing (R1.9)
         if K_other_u is not None:
-            run_krr("track_b_other_only", [("_other", False)], self_do=False)
-            run_krr("track_b_other_plus_ckg_pert", [("_other", False)] + [(b, True) for b in CKG_V1_BLOCKS], self_do=True)
+            run_krr_pair("track_b_other_only", "track_b_other_only_selfDO", [("_other", False)])
+            run_krr_pair(
+                "track_b_other_plus_ckg_pert_no_selfdo",
+                "track_b_other_plus_ckg_pert",
+                [("_other", False)] + [(b, True) for b in CKG_V1_BLOCKS],
+            )
 
         print(f"  Finished split {f_i + 1}/{len(folds)} ({fold.name}, n_tr={n_tr}, n_ev={len(fold.eval_genes)}) in {time.time() - ft0:.1f}s", flush=True)
 
-    # Concatenate per-perturbation vectors and summarize
     no_cpx_arr = np.array(no_cpx_all, dtype=bool)
     has_cpx_arr = np.array(has_cpx_all, dtype=bool)
+    untouched_arr = np.array(untouched_all, dtype=bool)
     npz_payload: Dict[str, np.ndarray] = {
         "genes": np.array(eval_genes_all, dtype=object),
         "fold_ids": np.array(fold_ids_all, dtype=np.int32),
         "no_cpx_mask": no_cpx_arr,
         "has_cpx_mask": has_cpx_arr,
+        "untouched_mask": untouched_arr,
+        "component_ids": np.array(comp_ids_all, dtype=object),
     }
     summary_rows: Dict[str, Dict] = {}
-    print(f"\n--- Summary: {ds_name} (n_obs={len(eval_genes_all)}, n_no_cpx={int(no_cpx_arr.sum())}, lpm_cov={lpm_cov_total}) ---", flush=True)
+    print(f"\n--- Summary: {ds_name} (n_obs={len(eval_genes_all)}, n_untouched={int(untouched_arr.sum())}, n_no_cpx={int(no_cpx_arr.sum())}) ---", flush=True)
     for v in variant_names:
         if not per_var_metrics[v]["r_sys"]:
             continue
@@ -362,36 +506,50 @@ def run_benchmark(
         for mk, arr in m_cat.items():
             npz_payload[f"{v}__{mk}"] = arr
         s_all = summarize_metrics(m_cat)
+        s_un = summarize_metrics(m_cat, untouched_arr) if untouched_arr.any() else {}
         s_nc = summarize_metrics(m_cat, no_cpx_arr) if no_cpx_arr.any() else {}
         s_hc = summarize_metrics(m_cat, has_cpx_arr) if has_cpx_arr.any() else {}
         summary_rows[v] = {
             "all": s_all,
+            "untouched": s_un,
             "no_cpx": s_nc,
             "has_cpx": s_hc,
             "per_split": per_var_details[v],
         }
         print(
-            f"  {v:28s} | r_sys={s_all['r_sys']:.4f} r_s20={s_all['r_sys20']:.4f} "
-            f"r_d={s_all['r_delta']:.4f} cent={s_all['centroid_acc']:.4f} retr={s_all['retrieval']:.4f} "
-            f"L2={s_all['l2']:.3f} top20MSE={s_all['top20_mse']:.4f} | noCPX r_sys={s_nc.get('r_sys', float('nan')):.4f}",
+            f"  {v:34s} | all r_sys={s_all['r_sys']:.4f} (untouched={s_un.get('r_sys', float('nan')):.4f}) "
+            f"r_s20={s_all['r_sys20']:.4f} top20MSE={s_all['top20_mse']:.4f} | noCPX={s_nc.get('r_sys', float('nan')):.4f}",
             flush=True,
         )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     out_json = out_dir / f"ckg_confirmatory_{ds_name}.json"
     out_npz = out_dir / f"ckg_confirmatory_{ds_name}_per_pert.npz"
+    out_pred = out_dir / f"ckg_confirmatory_{ds_name}_predictions.npz"
     out_json.write_text(json.dumps({
         "dataset": ds_name,
-        "contract_version": "1.0.0",
+        "protocol_version": "1.2.0",
+        "component_grouped_inner": component_grouped_inner,
         "n_obs": len(eval_genes_all),
         "n_unique_genes": len(set(eval_genes_all)),
+        "n_untouched": int(untouched_arr.sum()),
         "n_no_cpx": int(no_cpx_arr.sum()),
         "n_has_cpx": int(has_cpx_arr.sum()),
         "elapsed_sec": round(time.time() - t0, 1),
         "variants": summary_rows,
     }, indent=2))
     np.savez_compressed(out_npz, **npz_payload)
-    print(f"Saved {out_json} and {out_npz} ({time.time() - t0:.1f}s)", flush=True)
+    pred_payload: Dict[str, np.ndarray] = {
+        "genes": np.array(eval_genes_all, dtype=object),
+        "fold_ids": np.array(fold_ids_all, dtype=np.int32),
+        "obs_delta": np.vstack(obs_deltas_all),
+        "train_mean_delta": np.vstack(mu_tr_all),
+    }
+    for v, plist in saved_preds.items():
+        if plist:
+            pred_payload[f"pred__{v}"] = np.vstack(plist)
+    np.savez_compressed(out_pred, **pred_payload)
+    print(f"Saved {out_json}, {out_npz}, and {out_pred} ({time.time() - t0:.1f}s)", flush=True)
     return summary_rows
 
 
@@ -414,28 +572,31 @@ def main():
 
     need_2025 = any(d in args.datasets for d in ("replogle_k562_essential", "replogle_rpe1_essential", "replogle_k562_gwps", "replogle_k562_gwps_cpx_ood"))
     need_2023 = any(d in args.datasets for d in ("nadig_hepg2", "nadig_jurkat"))
-    ckg_2025 = OntologyCKG.load(GO_PLUS_2025, GAF, CPX, OMNI) if need_2025 else None
-    ckg_2023 = OntologyCKG.load(GO_PLUS_2023, GAF, CPX, OMNI, gaf_date_cutoff="20231231") if need_2023 else None
+    omni_p = OMNI if OMNI.exists() else None
+    ckg_2025 = OntologyCKG.load(GO_PLUS_2025, GAF, CPX, omni_p, include_ldefs=True) if need_2025 else None
+    ckg_2025_obo = OntologyCKG.load(GO_PLUS_2025, GAF, CPX, omni_p, include_ldefs=False) if need_2025 else None
+    ckg_2023 = OntologyCKG.load(GO_PLUS_2023, GAF, CPX, omni_p, gaf_date_cutoff="20231231", include_ldefs=True) if need_2023 else None
+    ckg_2023_obo = OntologyCKG.load(GO_PLUS_2023, GAF, CPX, omni_p, gaf_date_cutoff="20231231", include_ldefs=False) if need_2023 else None
 
     for ds in args.datasets:
         if ds == "replogle_k562_essential":
             folds = [load_replogle_gears("replogle_k562_essential", s, allow_test=True) for s in (1, 2)]
-            run_benchmark(ds, folds, ckg_2025, ["replogle_rpe1_essential"], args.out_dir)
+            run_benchmark(ds, folds, ckg_2025, ckg_2025_obo, ["replogle_rpe1_essential"], args.out_dir)
         elif ds == "replogle_rpe1_essential":
             folds = [load_replogle_gears("replogle_rpe1_essential", s, allow_test=True) for s in (1, 2)]
-            run_benchmark(ds, folds, ckg_2025, ["replogle_k562_essential"], args.out_dir)
+            run_benchmark(ds, folds, ckg_2025, ckg_2025_obo, ["replogle_k562_essential"], args.out_dir)
         elif ds == "nadig_hepg2":
             folds = load_nadig_outer_folds("hepg2", allow_test=True)
-            run_benchmark(ds, folds, ckg_2023, ["replogle_k562_essential", "replogle_rpe1_essential"], args.out_dir)
+            run_benchmark(ds, folds, ckg_2023, ckg_2023_obo, ["replogle_k562_essential", "replogle_rpe1_essential"], args.out_dir)
         elif ds == "nadig_jurkat":
             folds = load_nadig_outer_folds("jurkat", allow_test=True)
-            run_benchmark(ds, folds, ckg_2023, ["replogle_k562_essential", "replogle_rpe1_essential"], args.out_dir)
+            run_benchmark(ds, folds, ckg_2023, ckg_2023_obo, ["replogle_k562_essential", "replogle_rpe1_essential"], args.out_dir)
         elif ds == "replogle_k562_gwps":
             folds = load_replogle_gwps_outer_folds(strong_only=True, allow_test=True, seed=20261208)
-            run_benchmark(ds, folds, ckg_2025, ["replogle_rpe1_essential"], args.out_dir)
+            run_benchmark(ds, folds, ckg_2025, ckg_2025_obo, ["replogle_rpe1_essential"], args.out_dir)
         elif ds == "replogle_k562_gwps_cpx_ood":
             folds = load_replogle_gwps_cpx_ood_folds(ckg_2025, strong_only=True, allow_test=True, seed=20261208)
-            run_benchmark(ds, folds, ckg_2025, ["replogle_rpe1_essential"], args.out_dir)
+            run_benchmark(ds, folds, ckg_2025, ckg_2025_obo, ["replogle_rpe1_essential"], args.out_dir, component_grouped_inner=True)
         else:
             raise ValueError(f"Unknown dataset: {ds}")
 

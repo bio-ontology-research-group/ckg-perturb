@@ -7,7 +7,7 @@ STRICT ANTI-LEAKAGE GUARANTEE (allow_test=False):
     using pre-May-2024 GO-Plus (2023-11-15) and GAF cutoff <= 20231231.
   - Replogle K562 GWPS strong (fold 0): trained on folds {2,3,4}, evaluated on val fold 1 ONLY.
   - Early stopping uses an inner 15% split of tr_idx ONLY (never peeking at va_idx!).
-  - CKG Proposition 1 VI weights are fit strictly on tr_idx (never reading va_idx labels!).
+  - CKG residual-agreement weights are fit strictly on tr_idx (never reading va_idx labels!).
 
 Usage:
   python orix_txpert_benchmark.py --dataset K562_ess_trCV --seeds 0 1 2 --out results/txpert_K562.json
@@ -130,6 +130,8 @@ def train_and_predict_txpert(
     lr: float = 1e-3,
     weight_decay: float = 1e-4,
     device: str = "cuda",
+    inner_tr: np.ndarray | None = None,
+    inner_va: np.ndarray | None = None,
 ) -> np.ndarray:
     """Train unmodified TxPert (Exphormer-MG + MLP decoder) strictly on tr_idx with inner 15%
     validation early stopping (NEVER touching va_idx!), then predict va_idx deltas.
@@ -138,11 +140,12 @@ def train_and_predict_txpert(
     np.random.seed(seed)
 
     # Inner 85/15 split of tr_idx for leak-free early stopping
-    rng = np.random.default_rng(20261208 + seed)
-    perm = rng.permutation(len(tr_idx))
-    n_iv = max(16, int(0.15 * len(tr_idx)))
-    inner_va = tr_idx[perm[:n_iv]]
-    inner_tr = tr_idx[perm[n_iv:]]
+    if inner_tr is None or inner_va is None:
+        rng = np.random.default_rng(20261208 + seed)
+        perm = rng.permutation(len(tr_idx))
+        n_iv = max(16, int(0.15 * len(tr_idx)))
+        inner_va = tr_idx[perm[:n_iv]]
+        inner_tr = tr_idx[perm[n_iv:]]
 
     # Center targets by inner_tr mean (exact residual formulation; add back after!)
     mu_tr = Y_all[inner_tr].mean(axis=0, keepdims=True)

@@ -21,10 +21,10 @@ uv run python scripts/verify_ontology_ids.py
 ## 3. Standalone CKG-Pert, Ablations, and Fusion
 
 ```bash
-for ds in replogle_k562_essential replogle_rpe1_essential nadig_hepg2 nadig_jurkat replogle_k562_gwps replogle_k562_gwps_cpx_ood; do
-    OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 \
-    uv run python scripts/run_confirmatory_ckg.py --dataset "$ds" --out-dir results/confirmatory
-done
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 \
+uv run python scripts/run_confirmatory_ckg.py \
+    --datasets replogle_k562_essential replogle_rpe1_essential nadig_hepg2 nadig_jurkat replogle_k562_gwps replogle_k562_gwps_cpx_ood \
+    --out-dir results/confirmatory
 uv run python scripts/eval_frozen_gears_scgpt.py --out-dir results/confirmatory
 ```
 

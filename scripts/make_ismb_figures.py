@@ -144,7 +144,7 @@ def make_fig1_method():
              fontsize=5.8, color=C_GRAY)
 
     # ===== PANEL B: CKG-Pert v1.0 Pipeline & Plug-in SOTA Adapter =====
-    axB.text(0.0, 4.42, "b   CKG-Pert architecture: relation-typed kernels, Proposition 1 VI weighting, and neural SOTA plug-ins",
+    axB.text(0.0, 4.42, "b   CKG-Pert architecture: relation-typed kernels, empirical VI weighting, and neural plug-ins",
              fontsize=8.1, fontweight="bold", color=C_DARK, va="top")
 
     # Block 1: 7 Typed CKG blocks (x=0.10..3.45)
@@ -159,10 +159,10 @@ def make_fig1_method():
         "7. External ChEBI / PR / roles",
         fc="#F5F7FA", ec=C_BLUE, lw=1.0, fs=6.1, ha="left")
 
-    # Block 2: Proposition 1 VI (x=4.00..7.25, top)
+    # Block 2: Empirical VI (x=4.00..7.25, top)
     box(axB, 4.00, 2.25, 3.25, 1.70,
-        "Proposition 1 VI Weighting\n"
-        "(fit strictly on training genes)\n"
+        "Empirical Residual-Agreement (VI)\n"
+        "(fit strictly on inner training genes)\n"
         "Residual agreement $a_j$ per class $j$;\n"
         "weight $w_j = \\max(0, a_j)\\cdot\\mathrm{idf}_j^2$\n"
         "prunes noisy / mixed classes",
@@ -177,24 +177,24 @@ def make_fig1_method():
 
     # Block 3a: Standalone CKG-Pert (x=7.85..14.10, top)
     box(axB, 7.85, 2.45, 6.25, 1.50,
-        "Standalone CKG-Pert (MKL-KRR + Explicit Intervention)\n"
-        "Scale-normalized MKL  $K_{\\mathrm{comb}} = (\\Sigma_b w_b K_b) / (\\Sigma_b w_b)$  (inner-CV $-$MSE)\n"
-        "Kernel Ridge Regression + target knockdown $\\mathrm{do}(g\\downarrow)$ on target gene",
+        "Standalone CKG-Pert (MKL-KRR + On-Target Correction)\n"
+        "Scale-normalized MKL  $K_{\\mathrm{comb}} = (\\Sigma_b w_b K_b) / (\\Sigma_b w_b)$  (exact full-output MSE)\n"
+        "Kernel Ridge Regression + on-target shift $\\mathrm{do}(g\\downarrow)$ on target gene",
         fc="#E6F2FA", ec=C_BLUE, lw=1.2, fs=6.15)
 
     # Block 3b: Plug-in SOTA adapter (x=7.85..14.10, bottom)
     box(axB, 7.85, 0.55, 6.25, 1.55,
-        "Zero-Architecture-Change Plug-in for Neural SOTA\n"
-        "• TxPert (Exphormer-MG): VI-weighted CKG multi-graph replaces GO\n"
-        "• PRESAGE (NN & KRR): append VI-CKG blocks to 8–40 sources\n"
-        "• PertAdapt (GB.Cell-3M): CKG graph + constitutive readout mask",
-        fc="#FFF3E6", ec=C_ORANGE, lw=1.05, fs=5.95, ha="left")
+        "Ontology Plug-in for Published Neural Architectures\n"
+        "• TxPert (Exphormer-MG): inner-tr VI-CKG multi-graph replaces GO\n"
+        "• PRESAGE (5-head GATPool & KRR): append VI-CKG to 8–40 sources\n"
+        "• PertAdapt (GB.Cell-3M, loss_adapt): CKG graph + readout attn. mask",
+        fc="#FFF3E6", ec=C_ORANGE, lw=1.05, fs=5.75, ha="left")
 
     arrow(axB, 3.54, 3.10, 3.91, 3.10, color=C_DARK, lw=1.15)
     arrow(axB, 7.34, 3.20, 7.76, 3.20, color=C_BLUE, lw=1.2)
     arrow(axB, 7.34, 2.55, 7.76, 1.55, color=C_ORANGE, lw=1.2)
-    axB.text(0.10, 0.05, "Frozen confirmatory protocol: all VI weights, MKL weights, and KRR $\\alpha$ fit on training folds; Nadig uses pre-May-2024 GO-Plus and GAF.",
-             fontsize=5.8, color=C_GRAY)
+    axB.text(0.10, 0.05, "Leak-free inner CV: VI weights, MKL weights, and KRR $\\alpha$ fit strictly inside training folds; Nadig GO features use pre-May-2024 GO-Plus and GAF.",
+             fontsize=5.7, color=C_GRAY)
 
     fig.subplots_adjust(left=0.01, right=0.99, top=0.98, bottom=0.02)
     out = FIG_DIR / "fig1_method.pdf"
@@ -203,25 +203,28 @@ def make_fig1_method():
     print(f"Wrote {out}")
 
 
-def make_fig2_sota(master: dict):
-    """Figure 2: Master confirmatory benchmark across all 5 datasets (r_sys + multi-metric summary)."""
+def make_fig2_sota(master: dict, slice_key: str = "untouched"):
+    """Figure 2: Master benchmark across all 5 datasets (r_sys on strictly untouched held-out splits)."""
     summary = master["summary"]
-    fig, axes = plt.subplots(1, 5, figsize=(7.15, 3.35), sharey=True)
+    fig, axes = plt.subplots(1, 5, figsize=(7.15, 3.55), sharey=True)
 
-    # Order models cleanly from weak baselines up to CKG-Pert & plug-in SOTA
+    # Order models cleanly from weak baselines up to CKG-Pert & plug-in SOTA (with matched +do on baselines)
     model_specs = [
         ("train_mean", "Train mean", C_LGRAY),
         ("shuffled_ckg", "Shuffled CKG", C_GRAY),
-        ("scgpt", "scGPT", "#999999"),
-        ("gears", "GEARS", "#888888"),
-        ("lpm_selftrained", "LPM (coexpr.)", C_GOLD),
-        ("untyped_go_krr", "Untyped GO KRR", C_SKY),
-        ("TxPert_GO_untyped", "TxPert (GO)", C_PURPLE),
-        ("PertAdapt_GO_untyped", "PertAdapt (GB.Cell)", "#882255"),
-        ("NN_PRESAGE_Knowledge_35", "PRESAGE NN (K35)", C_ORANGE),
-        ("NN_PRESAGE_Full_40", "PRESAGE NN (F40)", "#A63603"),
-        ("ckg_pert", "CKG-Pert", C_BLUE),
-        ("NN_PRESAGE_Full_40_plus_CKG_selfDO", "PRESAGE F40+CKG+do", C_TEAL),
+        ("scgpt", "scGPT (frozen)", "#999999"),
+        ("gears", "GEARS (frozen)", "#888888"),
+        ("lpm_selftrained_exact", "LPM (two-sided)", C_GOLD),
+        ("complex_only_vi", "Complex-only + VI", "#6699CC"),
+        ("untyped_go_krr_selfDO", "Untyped GO + do", C_SKY),
+        ("random_7group_mkl_vi_selfDO", "Rand 7-grp MKL + do", "#AA9944"),
+        ("TxPert_GO_untyped_selfDO", "TxPert (GO + do)", C_PURPLE),
+        ("PertAdapt_GO_untyped_selfDO", "PertAdapt (GO + do)", "#882255"),
+        ("NN_PRESAGE_Knowledge_35_selfDO", "PRESAGE GAT (K35+do)", C_ORANGE),
+        ("NN_PRESAGE_Full_40_selfDO", "PRESAGE GAT (F40+do)", "#A63603"),
+        ("ckg_pert", "CKG-Pert (standalone)", C_BLUE),
+        ("NN_PRESAGE_Full_40_plus_CKG_selfDO", "PRESAGE GAT F40+CKG+do", C_TEAL),
+        ("KRR_PRESAGE_Full_40_plus_CKG_selfDO", "PRESAGE KRR F40+CKG+do", "#006655"),
     ]
     y_pos = np.arange(len(model_specs))
 
@@ -230,8 +233,8 @@ def make_fig2_sota(master: dict):
         vals = []
         colors = []
         for mkey, _mlbl, col in model_specs:
-            if mkey in dmap:
-                vals.append(dmap[mkey]["all"]["r_sys"])
+            if mkey in dmap and dmap[mkey].get(slice_key):
+                vals.append(dmap[mkey][slice_key]["r_sys"])
                 colors.append(col)
             else:
                 vals.append(np.nan)
@@ -242,29 +245,29 @@ def make_fig2_sota(master: dict):
 
         for yi, (v, col, (mkey, _, _)) in enumerate(zip(vals, colors, model_specs)):
             if np.isnan(v):
-                ax.text(0.02, yi, "n/a", va="center", ha="left", fontsize=5.8, color=C_GRAY, style="italic")
+                ax.text(0.02, yi, "n/a", va="center", ha="left", fontsize=5.6, color=C_GRAY, style="italic")
                 continue
             is_best = round(v, 3) >= best_rounded - 1e-9
             ax.barh(yi, v, height=0.72, color=col, edgecolor=C_DARK if is_best else "none",
                     linewidth=0.75 if is_best else 0.0, zorder=3)
-            ax.text(v + 0.012, yi, f"{v:.3f}", va="center", ha="left", fontsize=6.1,
+            ax.text(v + 0.012, yi, f"{v:.3f}", va="center", ha="left", fontsize=5.8,
                     fontweight="bold" if is_best else "normal",
                     color=C_DARK)
 
         # Reference vertical line at CKG-Pert
-        if "ckg_pert" in dmap:
-            ax.axvline(dmap["ckg_pert"]["all"]["r_sys"], color=C_BLUE, ls="--", lw=0.75, alpha=0.65, zorder=2)
-        ax.set_title(ds_lbl, fontsize=7.5, pad=5)
+        if "ckg_pert" in dmap and dmap["ckg_pert"].get(slice_key):
+            ax.axvline(dmap["ckg_pert"][slice_key]["r_sys"], color=C_BLUE, ls="--", lw=0.75, alpha=0.65, zorder=2)
+        ax.set_title(ds_lbl, fontsize=7.4, pad=5)
         ax.set_xlabel("$r_{\\mathrm{sys}}$", fontsize=7.5)
         vmax = np.nanmax([v for v in vals if not np.isnan(v)]) if any(not np.isnan(v) for v in vals) else 0.6
-        ax.set_xlim(0.0, max(vmax * 1.32, 0.40))
+        ax.set_xlim(0.0, max(vmax * 1.33, 0.40))
         ax.grid(axis="x", linestyle=":", alpha=0.45, zorder=0)
 
     axes[0].set_yticks(y_pos)
-    axes[0].set_yticklabels([ml for _, ml, _ in model_specs], fontsize=6.9)
+    axes[0].set_yticklabels([ml for _, ml, _ in model_specs], fontsize=6.4)
     axes[0].invert_yaxis()
 
-    plt.tight_layout(w_pad=0.85)
+    plt.tight_layout(w_pad=0.80)
     out = FIG_DIR / "fig2_sota_benchmark.pdf"
     fig.savefig(out, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -272,24 +275,25 @@ def make_fig2_sota(master: dict):
 
 
 def make_fig3_ablations_ood(master: dict):
-    """Figure 3: (a) Controlled ablations Δr_sys with 95% CIs, (b) noCPX & Complex-Held-Out OOD,
-    (c) Learned MKL block weights across benchmarks."""
+    """Figure 3: (a) Controlled surgical ablations Δr_sys with 95% CIs, (b) noCPX & Complex-Held-Out OOD,
+    (c) Learned MKL block weights across benchmarks including component-grouped OOD."""
     summary = master["summary"]
     contrasts = master["contrasts"]
 
-    fig, axes = plt.subplots(1, 3, figsize=(7.2, 3.05), gridspec_kw={"width_ratios": [1.22, 1.12, 0.90]})
+    fig, axes = plt.subplots(1, 3, figsize=(7.2, 3.05), gridspec_kw={"width_ratios": [1.22, 1.12, 0.96]})
 
     # --- Panel A: Paired ablation contrasts with 95% gene-cluster bootstrap CIs ---
     ax = axes[0]
     abl_specs = [
-        ("H1b_CKGnoDO_vs_FlatVI", "MKL vs Flat+VI", C_BLUE),
-        ("H2a_GOPlus_vs_GOobo_all", "GO+ vs go.obo", C_TEAL),
-        ("H2b_VI_vs_noVI", "VI vs IDF", C_ORANGE),
-        ("H2c_selfDO_gain_rsys", "Explicit do(g↓)", C_PURPLE),
+        ("H1b_CKGnoDO_vs_FlatConcatVI_rsys", "MKL vs Flat concat", C_BLUE),
+        ("S1a_CKGnoDO_vs_Rand7MKL_rsys", "Typed vs Rand 7-grp", C_PURPLE),
+        ("H2a_GOPlus_vs_TrueGOobo_rsys", "GO+ vs true go.obo", C_TEAL),
+        ("H2b_VI_vs_noVI_rsys", "VI vs IDF", C_ORANGE),
     ]
     ds_keys = [d for d, _ in MAIN_DS]
     x = np.arange(len(ds_keys))
     w = 0.19
+    ymin_seen, ymax_seen = -0.008, 0.035
     for idx, (ckey, clbl, col) in enumerate(abl_specs):
         info = contrasts.get(ckey, {}).get("per_dataset", {})
         deltas, lo_err, hi_err = [], [], []
@@ -301,6 +305,8 @@ def make_fig3_ablations_ood(master: dict):
                 deltas.append(r["delta"])
                 lo_err.append(max(0.0, r["delta"] - r["ci_lo"]))
                 hi_err.append(max(0.0, r["ci_hi"] - r["delta"]))
+                ymin_seen = min(ymin_seen, r["ci_lo"] - 0.003)
+                ymax_seen = max(ymax_seen, r["ci_hi"] + 0.008)
         offs = x + (idx - 1.5) * w
         ax.bar(offs, deltas, width=w * 0.92, color=col, label=clbl, zorder=3)
         ax.errorbar(offs, deltas, yerr=[lo_err, hi_err], fmt="none", ecolor=C_DARK, elinewidth=0.7, capsize=1.5, zorder=4)
@@ -308,12 +314,12 @@ def make_fig3_ablations_ood(master: dict):
     ax.set_xticks(x)
     ax.set_xticklabels([DS_COMPACT[d] for d in ds_keys], rotation=28, ha="right", fontsize=6.6)
     ax.set_ylabel("Paired $\\Delta r_{\\mathrm{sys}}$ (95% CI)")
-    ax.set_ylim(-0.009, 0.044)
-    ax.set_title("a  Component ablations", loc="left", fontsize=7.9, pad=6)
-    ax.legend(frameon=False, fontsize=5.5, ncol=2, loc="upper left", columnspacing=0.5, handletextpad=0.35, handlelength=1.2)
+    ax.set_ylim(ymin_seen, ymax_seen)
+    ax.set_title("a  Surgical ablations", loc="left", fontsize=7.9, pad=6)
+    ax.legend(frameon=False, fontsize=5.3, ncol=2, loc="upper left", columnspacing=0.45, handletextpad=0.3, handlelength=1.1)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 
-    # --- Panel B: Non-complex strata + Complex-Held-Out OOD ---
+    # --- Panel B: Non-complex strata (< 2 mates) + Complex-Held-Out OOD ---
     ax = axes[1]
     ood_ds = [
         ("replogle_k562_essential", "K562 ess", "no_cpx"),
@@ -325,26 +331,27 @@ def make_fig3_ablations_ood(master: dict):
     ]
     bars = [
         ("untyped_go_krr", "Untyped GO", C_LGRAY),
-        ("flat_goplus_vi", "Flat + VI", C_SKY),
-        ("mkl_go_obo_vi", "MKL go.obo", C_GOLD),
-        ("ckg_pert_no_selfdo", "CKG-Pert (no do)", C_TEAL),
+        ("random_7group_mkl_vi", "Rand 7-grp", C_SKY),
+        ("mkl_go_obo_true_vi", "True go.obo", C_GOLD),
+        ("ckg_pert_no_selfdo", "CKG (no do)", C_TEAL),
     ]
     x2 = np.arange(len(ood_ds))
     w2 = 0.20
     for idx, (mkey, mlbl, col) in enumerate(bars):
         vals = [summary.get(d, {}).get(mkey, {}).get(st, {}).get("r_sys", np.nan) for d, _, st in ood_ds]
         ax.bar(x2 + (idx - 1.5) * w2, vals, width=w2 * 0.92, color=col, label=mlbl, zorder=3)
-    ax.axvline(4.5, color=C_GRAY, ls="--", lw=0.8)
+    ax.axvline(4.5, ymin=0.0, ymax=0.78, color=C_GRAY, ls="--", lw=0.8, zorder=1)
     ax.set_xticks(x2)
-    ax.set_xticklabels([lbl for _, lbl, _ in ood_ds], rotation=28, ha="right", fontsize=6.5)
+    ax.set_xticklabels([lbl for _, lbl, _ in ood_ds], rotation=28, ha="right", fontsize=6.4)
     ax.set_ylabel("$r_{\\mathrm{sys}}$")
     ax.set_ylim(0.0, 0.47)
-    ax.set_title("b  Non-complex strata & OOD", loc="left", fontsize=7.9, pad=6)
-    ax.legend(frameon=False, fontsize=5.5, ncol=2, loc="upper right", columnspacing=0.5, handletextpad=0.3, handlelength=1.2)
+    ax.set_title("b  <2-mate strata & OOD", loc="left", fontsize=7.9, pad=6)
+    ax.legend(frameon=False, fontsize=5.4, ncol=2, loc="upper right", columnspacing=0.45, handletextpad=0.3, handlelength=1.1)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 
-    # --- Panel C: Learned normalized MKL block weights across the 5 datasets ---
+    # --- Panel C: Learned normalized MKL block weights across all 5 main datasets + component-grouped OOD ---
     ax = axes[2]
+    ds_keys_w = ds_keys + ["replogle_k562_gwps_cpx_ood"]
     blocks = [
         ("complex", "Complex Portal", C_BLUE),
         ("goplus_enriched_dir", "GO-Plus dir.", C_TEAL),
@@ -354,8 +361,8 @@ def make_fig3_ablations_ood(master: dict):
         ("reg1_goplus_unsigned", "1-hop reg.", C_PURPLE),
         ("goplus_ext", "Ext. ChEBI/PR", C_GRAY),
     ]
-    mat = np.zeros((len(ds_keys), len(blocks)))
-    for di, d in enumerate(ds_keys):
+    mat = np.zeros((len(ds_keys_w), len(blocks)))
+    for di, d in enumerate(ds_keys_w):
         p = CONF_DIR / f"ckg_confirmatory_{d}.json"
         if not p.exists():
             continue
@@ -370,101 +377,102 @@ def make_fig3_ablations_ood(master: dict):
         for bi, (b, _, _) in enumerate(blocks):
             mat[di, bi] = w_avg[b]
 
-    bottom = np.zeros(len(ds_keys))
-    x3 = np.arange(len(ds_keys))
+    bottom = np.zeros(len(ds_keys_w))
+    x3 = np.arange(len(ds_keys_w))
     for bi, (b, blbl, col) in enumerate(blocks):
         ax.bar(x3, mat[:, bi], bottom=bottom, width=0.62, color=col, label=blbl, zorder=3)
         bottom += mat[:, bi]
     ax.set_xticks(x3)
-    ax.set_xticklabels([DS_COMPACT[d] for d in ds_keys], rotation=28, ha="right", fontsize=6.5)
+    ax.set_xticklabels([DS_COMPACT[d] for d in ds_keys_w], rotation=28, ha="right", fontsize=6.3)
     ax.set_ylabel("MKL weight share")
     ax.set_ylim(0, 1.02)
     ax.set_title("c  MKL block weights", loc="left", fontsize=7.9, pad=6)
-    ax.legend(frameon=False, fontsize=5.8, loc="center left", bbox_to_anchor=(1.01, 0.5), handletextpad=0.4)
+    ax.legend(frameon=False, fontsize=5.6, loc="center left", bbox_to_anchor=(1.01, 0.5), handletextpad=0.35)
 
-    plt.tight_layout(w_pad=1.1)
+    plt.tight_layout(w_pad=1.05)
     out = FIG_DIR / "fig3_ablations_ood.pdf"
     fig.savefig(out, dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(f"Wrote {out}")
 
 
-def make_fig4_plugin_sota(master: dict):
-    """Figure 4: Plug-in CKG upgrade across ALL THREE published SOTA neural architectures
-    (TxPert Exphormer-MG, PRESAGE NN across all 3 tiers, PertAdapt GB.Cell-3M)."""
+def make_fig4_plugin_sota(master: dict, slice_key: str = "all"):
+    """Figure 4: Factorial matched-do plug-in CKG upgrade across ALL THREE faithful neural architectures
+    (TxPert Exphormer-MG, 5-head GATPool PRESAGE across all 3 tiers, loss_adapt PertAdapt GB.Cell-3M)."""
     summary = master["summary"]
     fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.95), gridspec_kw={"width_ratios": [1.08, 1.15, 0.98]})
 
-    # --- Panel A: TxPert Exphormer-MG (5 benchmarks) ---
+    # --- Panel A: TxPert Exphormer-MG (5 benchmarks, matched +do) ---
     ax = axes[0]
     ds5 = [d for d, _ in MAIN_DS]
     x = np.arange(len(ds5))
     tx_bars = [
-        ("TxPert_Shuffled_CKG", "Shuffled", C_LGRAY),
-        ("TxPert_GO_untyped", "GO (base)", C_SKY),
+        ("TxPert_Shuffled_CKG_selfDO", "Shuffled+do", C_LGRAY),
+        ("TxPert_GO_untyped_selfDO", "GO+do", C_SKY),
         ("TxPert_CKG_only_selfDO", "CKG+do", C_BLUE),
-        ("TxPert_MG_STRING_untypedGO", "MG(STR+GO)", C_GOLD),
-        ("TxPert_MG_STRING_CKG_selfDO", "MG(STR+CKG+do)", C_TEAL),
+        ("TxPert_MG_STRING_untypedGO_selfDO", "MG(STR+GO)+do", C_GOLD),
+        ("TxPert_MG_STRING_CKG_selfDO", "MG(STR+CKG)+do", C_TEAL),
     ]
     w = 0.165
     for idx, (mkey, mlbl, col) in enumerate(tx_bars):
-        vals = [summary.get(d, {}).get(mkey, {}).get("all", {}).get("r_sys", np.nan) for d in ds5]
+        vals = [summary.get(d, {}).get(mkey, {}).get(slice_key, {}).get("r_sys", np.nan) for d in ds5]
         ax.bar(x + (idx - 2.0) * w, vals, width=w * 0.92, color=col, label=mlbl, zorder=3)
     ax.set_xticks(x)
     ax.set_xticklabels([DS_COMPACT[d] for d in ds5], rotation=26, ha="right", fontsize=6.6)
     ax.set_ylabel("$r_{\\mathrm{sys}}$")
-    ax.set_ylim(-0.01, 0.56)
+    ax.set_ylim(-0.01, 0.58)
     ax.set_title("a  TxPert (Exphormer-MG)", loc="left", fontsize=7.9, pad=6)
-    ax.legend(frameon=False, fontsize=5.6, ncol=2, loc="upper right", columnspacing=0.6, handletextpad=0.35)
+    ax.legend(frameon=False, fontsize=5.3, ncol=2, loc="upper right", columnspacing=0.5, handletextpad=0.3)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 
-    # --- Panel B: PRESAGE_NN across all 3 tiers × 5 datasets = 15 upgrades ---
+    # --- Panel B: Faithful 5-head GATPool PRESAGE across all 3 tiers × 5 datasets (matched +do) ---
     ax = axes[1]
     tier_specs = [
-        ("NN_PRESAGE_MSigDB_GO", "NN_PRESAGE_MSigDB_GO_plus_CKG", "MSigDB GO (8)", C_SKY, -0.22),
-        ("NN_PRESAGE_Knowledge_35", "NN_PRESAGE_Knowledge_35_plus_CKG_selfDO", "Knowledge (35)", C_ORANGE, 0.0),
-        ("NN_PRESAGE_Full_40", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "Full (40)", C_BLUE, +0.22),
+        ("NN_PRESAGE_MSigDB_GO_selfDO", "NN_PRESAGE_MSigDB_GO_plus_CKG_selfDO", "MSigDB GO (8)", C_SKY, -0.22),
+        ("NN_PRESAGE_Knowledge_35_selfDO", "NN_PRESAGE_Knowledge_35_plus_CKG_selfDO", "Knowledge (35)", C_ORANGE, 0.0),
+        ("NN_PRESAGE_Full_40_selfDO", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "Full (40)", C_BLUE, +0.22),
     ]
     for base_k, up_k, tlbl, col, dx in tier_specs:
         xs_p = x + dx
-        v_base = [summary.get(d, {}).get(base_k, {}).get("all", {}).get("r_sys", np.nan) for d in ds5]
-        v_up = [summary.get(d, {}).get(up_k, {}).get("all", {}).get("r_sys", np.nan) for d in ds5]
+        v_base = [summary.get(d, {}).get(base_k, {}).get(slice_key, {}).get("r_sys", np.nan) for d in ds5]
+        v_up = [summary.get(d, {}).get(up_k, {}).get(slice_key, {}).get("r_sys", np.nan) for d in ds5]
         for xi, vb, vu in zip(xs_p, v_base, v_up):
             if np.isnan(vb) or np.isnan(vu):
                 continue
             ax.plot([xi, xi], [vb, vu], color=col, lw=1.6, zorder=2)
         ax.scatter(xs_p, v_base, s=22, facecolors="white", edgecolors=col, linewidths=1.1, zorder=3)
         ax.scatter(xs_p, v_up, s=26, color=col, label=tlbl, zorder=4)
-    ax.scatter([], [], s=20, facecolors="white", edgecolors=C_DARK, linewidths=1.0, label="Base")
-    ax.scatter([], [], s=22, color=C_DARK, label="+CKG(+do)")
+    ax.scatter([], [], s=20, facecolors="white", edgecolors=C_DARK, linewidths=1.0, label="Base+do")
+    ax.scatter([], [], s=22, color=C_DARK, label="+CKG+do")
     ax.set_xticks(x)
     ax.set_xticklabels([DS_COMPACT[d] for d in ds5], rotation=26, ha="right", fontsize=6.6)
     ax.set_ylabel("$r_{\\mathrm{sys}}$")
     ax.set_ylim(0.0, 0.68)
-    ax.set_title("b  PRESAGE NN (15/15)", loc="left", fontsize=7.9, pad=6)
-    ax.legend(frameon=False, fontsize=5.7, ncol=2, loc="upper right", columnspacing=0.6, handletextpad=0.3)
+    ax.set_title("b  PRESAGE GATPool NN", loc="left", fontsize=7.9, pad=6)
+    ax.legend(frameon=False, fontsize=5.5, ncol=2, loc="upper right", columnspacing=0.55, handletextpad=0.3)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 
-    # --- Panel C: PertAdapt (GB.Cell-3M) across 4 benchmarks ---
+    # --- Panel C: Faithful PertAdapt (GB.Cell-3M, loss_adapt) across 4 benchmarks (matched +do) ---
     ax = axes[2]
     ds4 = ["replogle_k562_essential", "replogle_rpe1_essential", "nadig_hepg2", "nadig_jurkat"]
     x4 = np.arange(len(ds4))
     pa_bars = [
-        ("PertAdapt_Shuffled_CKG", "Shuffled", C_LGRAY),
-        ("PertAdapt_GO_untyped", "GO (base)", C_PURPLE),
-        ("PertAdapt_CKG", "+CKG", C_BLUE),
-        ("PertAdapt_CKG_selfDO", "+CKG+do", C_TEAL),
+        ("PertAdapt_Shuffled_CKG_selfDO", "Shuffled+do", C_LGRAY),
+        ("PertAdapt_GO_untyped_selfDO", "GO+do", C_PURPLE),
+        ("PertAdapt_CKG", "CKG (no do)", C_BLUE),
+        ("PertAdapt_CKG_selfDO", "CKG+do", C_TEAL),
     ]
     w4 = 0.20
     for idx, (mkey, mlbl, col) in enumerate(pa_bars):
-        vals = [summary.get(d, {}).get(mkey, {}).get("all", {}).get("r_sys", np.nan) for d in ds4]
+        vals = [summary.get(d, {}).get(mkey, {}).get(slice_key, {}).get("r_sys", np.nan) for d in ds4]
         ax.bar(x4 + (idx - 1.5) * w4, vals, width=w4 * 0.92, color=col, label=mlbl, zorder=3)
+    ax.axhline(0.0, color=C_DARK, lw=0.6, zorder=2)
     ax.set_xticks(x4)
     ax.set_xticklabels([DS_COMPACT[d] for d in ds4], rotation=26, ha="right", fontsize=6.6)
     ax.set_ylabel("$r_{\\mathrm{sys}}$")
-    ax.set_ylim(0.0, 0.56)
+    ax.set_ylim(-0.06, 0.52)
     ax.set_title("c  PertAdapt (GB.Cell-3M)", loc="left", fontsize=7.9, pad=6)
-    ax.legend(frameon=False, fontsize=5.7, ncol=2, loc="upper right", columnspacing=0.6, handletextpad=0.35)
+    ax.legend(frameon=False, fontsize=5.4, ncol=2, loc="upper right", columnspacing=0.5, handletextpad=0.3)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 
     plt.tight_layout(w_pad=0.95)

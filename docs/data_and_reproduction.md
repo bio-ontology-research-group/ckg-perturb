@@ -50,21 +50,36 @@ $CKG_EXTERNAL_DIR/
 
 ---
 
-## 2. Public Data Sources and Versions
+## 2. Public Data Sources, Versions, and Exact Reconstruction
+
+Exact SHA256 digests of every input file are pinned in [`docs/INPUT_MANIFEST.sha256`](INPUT_MANIFEST.sha256), and all six split definitions (`replogle_{k562,rpe1}_essential_seed{1,2}.json`, `nadig_{hepg2,jurkat}_contract.json`) are bundled under [`manifests/splits/`](../manifests/splits/).
 
 1. **GO-Plus OWL releases (ELK-classified JSON):**
-   - Official Gene Ontology archive: `https://release.geneontology.org/2025-10-10/ontology/extensions/go-plus.json` (classified with ELK) and `https://release.geneontology.org/2023-11-15/ontology/extensions/go-plus.json`.
-   - Temporal anti-leakage rule: Nadig HepG2 and Jurkat (released May 2024, published *Nature Genetics* 2025) strictly use `go-plus-2023-11-15` and human GAF filtered to `date <= 20231231`.
-2. **Human GAF (`goa_human.gaf.gz`):** Gene Ontology Annotation database (`https://current.geneontology.org/annotations/goa_human.gaf.gz`). `NOT` qualifiers and `ND` evidence codes are excluded.
-3. **Human Complex Portal (`9606.tsv`):** EBI Complex Portal (`https://ftp.ebi.ac.uk/pub/databases/intact/complex/current/complextab/9606.tsv`, 2,229 curated human complexes).
-4. **Replogle et al. (2022) Perturb-seq:**
-   - K562 essential and RPE1 essential GEARS splits (seeds 1 and 2) matching Ahlmann-Eltze et al. (2025) and GEARS (`https://doi.org/10.1016/j.cell.2022.05.013`).
-   - Genome-wide K562 Perturb-seq pseudobulk (`K562_gwps_raw_bulk_01.h5ad`, Figshare record from Replogle et al. 2022; strong perturbations filtered by energy-test $p < 0.01$ and $\ge 50$ cells, yielding $n=3{,}646$ genes).
-5. **Nadig et al. (2025) Perturb-seq:** HepG2 and Jurkat screens from GEO `GSE264667` (`https://doi.org/10.1038/s41588-025-02169-3`).
+   - Official Gene Ontology releases: `https://release.geneontology.org/2025-10-10/ontology/extensions/go-plus.owl` and `https://release.geneontology.org/2023-11-15/ontology/extensions/go-plus.owl`, classified with ROBOT (`robot reason --reasoner ELK --input go-plus.owl convert --format json --output go-plus-*-elk.json`).
+   - True `go.obo` ablation uses the exact same dated JSON loaded with `include_ldefs=False`, which reads only `edges` and excludes all `logicalDefinitionAxioms` from `part_of`, `occurs_in`, and regulatory maps.
+2. **Human GAF (`goa_human.gaf.gz`):** Snapshot generated `2026-03-04` against GO `2026-03-01` (pinned SHA256 in `INPUT_MANIFEST.sha256`). `NOT` qualifiers and `ND` evidence codes are excluded.
+   - **Scope of temporal restriction for Nadig HepG2 and Jurkat:** For Nadig screens (May 2024 preprint, *Nature Genetics* 2025), CKG GO features use the pre-May-2024 `go-plus-2023-11-15` ontology release and human GAF rows with annotation date `<= 20231231`. Complex Portal `9606.tsv` (2,229 human complexes; direct search confirmed zero Replogle PMID `35688146` and zero Nadig PMID `40259084` references) and external published neural resources (`TxPert` `go_top_50.csv` / STRING v11.5, PRESAGE Zenodo 15587986 embeddings, and `GB.Cell-3M` weights) are evaluated from their pinned public snapshots without historical rollback.
+3. **Human Complex Portal (`9606.tsv`):** EBI Complex Portal snapshot (`complexportal_9606.tsv`, 2,229 curated human complexes, pinned SHA256 in `INPUT_MANIFEST.sha256`).
+4. **Replogle et al. (2022) Perturb-seq (`doi:10.1016/j.cell.2022.05.013`):**
+   - **K562 essential and RPE1 essential:** Reconstruct `pseudobulk.npz` from GEARS Harvard Dataverse `perturb_processed.h5ad` via:
+     ```bash
+     uv run python scripts/prepare_pseudobulk.py --mode gears --h5ad perturb_processed.h5ad --out $CKG_DATA_ROOT/gears_pert_data/replogle_k562_essential/pseudobulk.npz
+     ```
+     Copy split JSONs from `manifests/splits/replogle_*_seed{1,2}.json` to `$CKG_DATA_ROOT/gears_pert_data/splits/`.
+   - **Genome-wide K562 Perturb-seq (`K562_gwps_raw_bulk_01.h5ad`):** Replogle et al. Figshare record `20029387` (SHA256 pinned in `INPUT_MANIFEST.sha256`; strong perturbations filtered by energy-test $p < 0.01$ and $\ge 50$ cells, yielding $n=3{,}646$ genes).
+5. **Nadig et al. (2025) Perturb-seq (`doi:10.1038/s41588-025-02169-3`, GEO `GSE264667`):**
+   - Reconstruct HepG2 and Jurkat `pseudobulk.npz` from the deposited GEO cell-level `.h5ad` files (`log1p(10000 * count / obs.UMI_count)`, averaged per designed target gene) via:
+     ```bash
+     uv run python scripts/prepare_pseudobulk.py --mode nadig --h5ad hepg2_raw.h5ad --out $CKG_DATA_ROOT/nadig/hepg2/pseudobulk.npz
+     ```
+     Copy `manifests/splits/nadig_{hepg2,jurkat}_contract.json` to `$CKG_DATA_ROOT/nadig/{hepg2,jurkat}/contract.json`.
 6. **Published Neural Baseline Resources:**
-   - **TxPert & STRING v11.5:** `https://github.com/valence-labs/TxPert` (`go_top_50.csv` and `data/graphs/string/v11.5.parquet`).
+   - **TxPert & STRING v11.5:** `https://github.com/valence-labs/TxPert` (`go_top_50.csv` and `data/graphs/string/v11.5.parquet`, SHA256 pinned in `INPUT_MANIFEST.sha256`).
    - **PRESAGE:** Official 40 gene-embedding bundle on Zenodo (`https://zenodo.org/records/15587986`).
-   - **PertAdapt & GB.Cell-3M:** `https://github.com/BaiDing1234/PertAdapt` and open HuggingFace model `genbio-ai/GB.Cell-3M` (`https://huggingface.co/genbio-ai/GB.Cell-3M`).
+   - **PertAdapt & GB.Cell-3M:** `https://github.com/BaiDing1234/PertAdapt` and HuggingFace `genbio-ai/GB.Cell-3M`.
+   - **Frozen GEARS & scGPT predictions:** Pre-computed split-aligned prediction matrices from the published benchmark archive evaluated via `scripts/eval_frozen_gears_scgpt.py`.
+
+Every benchmark script writes both per-perturbation metric arrays (`*_per_pert.npz`, including per-seed neural metrics, `untouched_mask`, and `component_ids` for OOD) and aligned prediction matrices (`*_predictions.npz`, with observed `Y_true` and `mu_tr` in `ckg_confirmatory_*_predictions.npz`) so every reported metric can be independently recomputed from raw predictions.
 
 ---
 
@@ -85,15 +100,13 @@ uv run python scripts/verify_ontology_ids.py
 
 ## 4. Reproducing All 27 Confirmatory Benchmark Runs
 
-### 4.1 Standalone CKG-Pert, 14 Controlled Ablations, STRING & Cross-Screen Fusion (CPU)
+### 4.1 Standalone CKG-Pert, Controlled Ablations, STRING & Cross-Screen Fusion (CPU)
 
 ```bash
-for ds in replogle_k562_essential replogle_rpe1_essential nadig_hepg2 nadig_jurkat replogle_k562_gwps replogle_k562_gwps_cpx_ood; do
-    OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 \
-    uv run python scripts/run_confirmatory_ckg.py \
-        --dataset "$ds" \
-        --out-dir results/confirmatory
-done
+OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 \
+uv run python scripts/run_confirmatory_ckg.py \
+    --datasets replogle_k562_essential replogle_rpe1_essential nadig_hepg2 nadig_jurkat replogle_k562_gwps replogle_k562_gwps_cpx_ood \
+    --out-dir results/confirmatory
 ```
 
 ### 4.2 Frozen GEARS and scGPT Baselines (CPU)

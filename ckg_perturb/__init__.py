@@ -5,9 +5,9 @@ Public API overview
 - :mod:`ckg_perturb.config`: Environment-driven data and output path resolution.
 - :mod:`ckg_perturb.ontology`: ELK-classified GO-Plus OWL parsing, GAF temporal
   filtering, Complex Portal loading, and seven-block CKG materialization.
-- :mod:`ckg_perturb.models`: Proposition 1 Version Invariance weighting,
-  scale-normalized MKL coordinate search, KRR inference, explicit self-knockdown
-  intervention ``do(g↓)``, and curveball degree-preserving null controls.
+- :mod:`ckg_perturb.models`: Empirical residual-agreement weighting,
+  exact full-output MKL coordinate search, KRR inference, on-target shift,
+  two-sided linear perturbation model, and curveball degree-preserving null controls.
 - :mod:`ckg_perturb.datasets`: Anti-leakage Perturb-seq fold loaders (Replogle
   K562/RPE1 essential, Nadig HepG2/Jurkat, Replogle K562 GWPS, GWPS CPX-OOD).
 - :mod:`ckg_perturb.metrics`: Systema, Ahlmann-Eltze, TxPert, and PertAdapt
@@ -40,19 +40,24 @@ from ckg_perturb.metrics import (
     top_k_de_pearson,
 )
 from ckg_perturb.models import (
+    ahlmann_eltze_lpm_fit_predict,
     apply_self_knockdown_intervention,
     apply_weighted_kernel,
     build_feature_matrix,
     combine_inner_fold,
     combine_kernels,
+    compute_complex_component_ids,
     curveball_shuffle_features,
     idf_cosine_kernel,
     krr_fit_predict,
     krr_kfold_vi_cv,
     krr_loo_exact,
+    make_component_grouped_inner_splits,
+    make_random_feature_partition,
     optimize_mkl_mse,
     residual_agreement_weights,
     select_single_alpha_mse,
+    svd_embedding_cosine_kernel,
     version_invariant_kernel_loo,
 )
 from ckg_perturb.ontology import (
@@ -61,7 +66,7 @@ from ckg_perturb.ontology import (
     OntologyCKG,
 )
 
-__version__ = "0.1.0"
+__version__ = "1.2.0"
 
 __all__ = [
     "__version__",
@@ -86,11 +91,16 @@ __all__ = [
     "krr_loo_exact",
     "krr_fit_predict",
     "krr_kfold_vi_cv",
+    "ahlmann_eltze_lpm_fit_predict",
     "apply_self_knockdown_intervention",
     "curveball_shuffle_features",
     "combine_kernels",
     "combine_inner_fold",
+    "compute_complex_component_ids",
+    "make_component_grouped_inner_splits",
+    "make_random_feature_partition",
     "select_single_alpha_mse",
+    "svd_embedding_cosine_kernel",
     "optimize_mkl_mse",
     "pearson_rows",
     "l2_rows",

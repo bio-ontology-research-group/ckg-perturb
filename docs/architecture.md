@@ -1,22 +1,22 @@
 # CKG-Pert Architecture and Mathematical Specification
 
-This document details the formal semantics, ontology axiom extraction, kernel learning formulation, causal intervention operator, and neural plug-in interfaces implemented in `ckg_perturb`.
+This document details the ontology axiom extraction, kernel learning formulation, on-target correction, and faithful neural plug-in interfaces implemented in `ckg_perturb`.
 
 ---
 
-## 1. Stratified Causal-Ontological Knowledge Graph
+## 1. Ontology-Typed Knowledge Graph
 
-A causal knowledge graph is defined as a tuple $G = (O, V, R, \Pi)$, where:
+An ontology-typed causal knowledge graph is defined as a tuple $G = (O, V, R, \Pi)$, where:
 
-- $O$ is an ELK-classified OWL description-logic ontology (`go-plus-2025-10-10` for Replogle benchmarks; pre-May-2024 `go-plus-2023-11-15` for Nadig benchmarks),
+- $O$ is an ELK-classified OWL description-logic ontology (`go-plus-2025-10-10` for Replogle benchmarks; pre-May-2024 `go-plus-2023-11-15` for Nadig CKG GO features),
 - $V$ is a set of named ontology classes representing molecular assemblies, biological processes, molecular functions, cellular components, and external chemical/protein entities,
 - $R$ is a set of typed relation instances over $V$, and
-- $\Pi$ is a finite registry of OWL axiom patterns mapping ontological entailments into three semantic classes:
-  1. **Constitutive definitions**: macromolecular complex membership (Complex Portal), `BFO:0000050` (`part_of`), `BFO:0000066` (`occurs_in`), and sharp cross-branch GO-Plus `EquivalentClasses` bridges.
-  2. **Disjunctive taxonomic subsumptions**: `is_a` subclass hierarchies.
-  3. **Causal mechanisms**: directed regulatory relations (`RO:0002211`, `RO:0002212`, `RO:0002213`, `RO:0002629`, `RO:0002630`) and metabolic/regulatory GO-Plus definitions.
+- $\Pi$ is a finite registry of OWL axiom patterns partitioning relation types into three semantic groups:
+  1. **Constitutive composition**: macromolecular complex membership (Complex Portal), `BFO:0000050` (`part_of`), `BFO:0000066` (`occurs_in`), and sharp cross-branch GO-Plus `EquivalentClasses` bridges.
+  2. **Taxonomic subsumptions**: `is_a` subclass hierarchies (set inclusion in OWL).
+  3. **Directed regulatory relations**: `RO:0002211`, `RO:0002212`, `RO:0002213`, `RO:0002629`, `RO:0002630`, and metabolic/regulatory GO-Plus definitions.
 
-Under stratified causal-ontological semantics, CRISPR interference lowers the target transcript $g$ (`do(g↓)`), inducing an immediate structural deficit in every constitutive assembly containing $g$, whereas broad taxonomic superclasses group mechanistically heterogeneous genes and regulatory edges experience feedback remodeling in 7–8 day steady-state Perturb-seq screens.
+CKG-Pert uses this relation partition as a structured inductive bias for supervised prediction; ontology relations do not form a quantitative structural equation model mapping knockdown to downstream RNA abundance, and CKG-Pert propagates no structural equations across transcripts.
 
 ---
 
@@ -49,9 +49,9 @@ Thirteen overly generic hub terms (`GO:0005575`, `GO:0008150`, `GO:0003674`, `GO
 
 ---
 
-## 3. Seven Frozen CKG-Pert Feature Blocks
+## 3. Seven Frozen CKG-Pert Feature Blocks and Surgical Controls
 
-`OntologyCKG.extract_ckg_v1_blocks(genes)` materializes the seven frozen blocks in `CKG_V1_BLOCKS` alongside exact controlled-ablation blocks:
+`OntologyCKG.extract_ckg_v1_blocks(genes)` materializes the seven frozen blocks in `CKG_V1_BLOCKS` alongside controlled-ablation blocks:
 
 | # | Block Key | Source & Construction | Feature Key Prefix |
 | :-: | :--- | :--- | :--- |
@@ -60,21 +60,22 @@ Thirteen overly generic hub terms (`GO:0005575`, `GO:0008150`, `GO:0003674`, `GO
 | 3 | `part_of` | Transitive `BFO:0000050` (`part_of`, depth $\le 6$) + `BFO:0000066` (`occurs_in`) closures | `GO:...`, `OCC:GO:...` |
 | 4 | `tax_go` | Transitive GO `is_a` ancestors (depth $\le 10$) | `GO:...` |
 | 5 | `goplus_sharp_bridge` | Dedicated aligned space mapping direct subunit members (`w=1.0`), 2-hop `is_a` ancestors (`w=0.8`), and GO-Plus sharp cross-branch bridge factors (`w=1.0`, `part_of` whole `w=0.7`) onto shared bridge target nodes | `BR:GO:...` |
-| 6 | `reg1_goplus_unsigned` | 1-hop targets of `RO:0002212`/`RO:0002213` and GO-Plus regulatory/metabolic axioms, aligned with direct/constitutive members of regulated processes (unsigned for 7-day steady-state Perturb-seq) | `GO:...` |
+| 6 | `reg1_goplus_unsigned` | 1-hop targets of `RO:0002212`/`RO:0002213` and GO-Plus regulatory/metabolic axioms, aligned with direct/constitutive members of regulated processes | `GO:...` |
 | 7 | `goplus_ext` | Cross-ontology external fillers (ChEBI, PR, CL, UBERON, SO), `RO:0000057` participants, and ChEBI `RO:0000087` functional roles (`w=0.7`) | `EXT:...`, `ROLE:...` |
 
-Controlled-ablation blocks materialized by the same call:
+Surgical control blocks:
 - `untyped_go`: union of `direct_go`, `part_of`, and `tax_go` without relation separation.
-- `GO_OBO_V1_BLOCKS`: `["complex", "direct_go", "part_of", "tax_go", "reg1_go_unsigned"]` (identical MKL/VI architecture without GO-Plus `EquivalentClasses` axioms).
-- `flat_all_goplus`: exact union of all materialized facts across `CKG_V1_BLOCKS` (prefixing `reg1_goplus_unsigned` with `R:`), evaluated under identical Proposition 1 VI weighting to isolate relation separation from input information.
+- `GO_OBO_V1_BLOCKS`: `["complex", "direct_go", "part_of", "tax_go", "reg1_go_unsigned"]` loaded from a separate `OntologyCKG.load(..., include_ldefs=False)` instance so zero GO-Plus `logicalDefinitionAxioms` enter `part_of`, `occurs_in`, or regulatory maps.
+- `flat_concat_goplus`: zero-overwrite concatenation of all seven blocks using uniquely prefixed keys `f"{block}::{feature}"`, preserving every membership value verbatim.
+- `random_7group_mkl_vi` (`make_random_feature_partition`): partitions the exact `flat_concat_goplus` feature set into 7 random blocks with matched feature counts, block normalization, and 7 tunable MKL weights.
 
 Within every training split, feature columns are filtered strictly by training document frequency: $2 \le \mathrm{df}_{\mathrm{train}} \le 250$.
 
 ---
 
-## 4. Proposition 1 Version Invariance (VI) Weighting
+## 4. Empirical Residual-Agreement Weighting (Version Invariance, VI)
 
-Let $D_{\mathrm{train}} \in \mathbb{R}^{n_{\mathrm{tr}} \times M}$ denote full-transcriptome control-subtracted training perturbation profiles, $\tilde{D}_{\mathrm{train}} = D_{\mathrm{train}} - \bar{d}_{\mathrm{train}}$ their perturbation-specific residuals, and $R_{\mathrm{res}} \in \mathbb{R}^{n_{\mathrm{tr}} \times n_{\mathrm{tr}}}$ the row-wise Pearson correlation matrix of $\tilde{D}_{\mathrm{train}}$. For column $s_j = X_{\mathrm{train}, :, j}$ within block $b$, empirical off-diagonal residual agreement is:
+Let $D_{\mathrm{train}} \in \mathbb{R}^{n_{\mathrm{tr}} \times M}$ denote control-subtracted training perturbation profiles ($M$ full-transcriptome genes in the standard estimator, or strictly the $M=1{,}000$ scored target readouts in `ckg_pert_top1000` and all neural plug-ins), $\tilde{D}_{\mathrm{train}} = D_{\mathrm{train}} - \bar{d}_{\mathrm{train}}$ their perturbation-specific residuals, and $R_{\mathrm{res}} \in \mathbb{R}^{n_{\mathrm{tr}} \times n_{\mathrm{tr}}}$ the row-wise Pearson correlation matrix of $\tilde{D}_{\mathrm{train}}$. For column $s_j = X_{\mathrm{train}, :, j}$ within block $b$, empirical off-diagonal residual agreement is:
 
 $$a_j = \frac{s_j^\top R_{\mathrm{res}} s_j - \sum_{i=1}^{n_{\mathrm{tr}}} s_{ij}^2 R_{\mathrm{res}, ii}}{\left(\sum_{i=1}^{n_{\mathrm{tr}}} |s_{ij}|\right)^2 - \sum_{i=1}^{n_{\mathrm{tr}}} s_{ij}^2}.$$
 
@@ -82,36 +83,36 @@ Each feature receives weight:
 
 $$w_j = \max(0, a_j)\cdot \mathrm{idf}_j^2, \qquad \mathrm{idf}_j = \log\frac{n_{\mathrm{tr}} + 1}{\mathrm{df}_j + 1} + 1.$$
 
-Classes with zero or negative empirical coherence ($a_j \le 0$) are automatically pruned strictly from training data. Scaling all gene rows by $\sqrt{w_j}$ and L2-normalizing yields a positive semi-definite cosine kernel $K_b$ per block (`apply_weighted_kernel`).
+Classes with zero or negative empirical coherence ($a_j \le 0$) are pruned strictly from training data. Scaling gene rows by $\sqrt{w_j}$ and L2-normalizing yields a positive semi-definite cosine kernel $K_b$ per block (`apply_weighted_kernel`).
 
 ---
 
-## 5. Nested Inner-CV Scale-Normalized MKL and KRR
+## 5. Exact Full-Output Nested Inner-CV MKL and KRR
 
 CKG-Pert combines block kernels via scale-normalized multiple kernel learning:
 
 $$K_{\mathrm{comb}} = \frac{\sum_{b=1}^{7} \gamma_b K_b}{\sum_{b=1}^{7} \gamma_b}.$$
 
-To prevent any test-split leakage, block weights $\gamma_b$ and ridge regularization $\alpha$ are selected strictly inside each training fold via nested 3-fold cross-validation (`optimize_mkl_mse`), refitting Proposition 1 VI weights independently inside every inner fold:
+Block weights $\gamma_b$ and ridge regularization $\alpha$ are selected strictly inside each training fold via nested 3-fold cross-validation (`optimize_mkl_mse`), refitting `df` filters and VI weights independently inside every inner fold (and grouping inner folds by Complex Portal connected components on `GWPS CPX-OOD` via `make_component_grouped_inner_splits`):
 
-1. Two passes of coordinate search over $\gamma_b \in \{0, 0.1, 0.25, 0.5, 1.0, 2.0\}$ minimize exact inner-CV MSE in the top-64 orthonormal singular-value subspace of $Y_{\mathrm{train}}$ (mathematically equivalent to full-space MSE up to a constant orthogonal remainder), scanning $\alpha \in \{0.3, 1.0, 3.0, 10.0\}$.
-2. Full 1,000-gene inner-CV MSE selects final $\alpha \in \{0.1, 0.3, 0.6, 1.0, 2.0, 3.0, 6.0, 10.0\}$.
-3. Unseen test predictions use kernel ridge regression with a large constant offset ($10^4$) approximating an unpenalized intercept:
+1. Two passes of coordinate search over $\gamma_b \in \{0, 0.1, 0.25, 0.5, 1.0, 2.0\}$ minimize **exact full-output inner-CV MSE** across all 1,000 target readouts $Y_{\mathrm{train}}$ directly via Cholesky factorization (zero low-rank target projection), scanning $\alpha \in \{0.3, 1.0, 3.0, 10.0\}$.
+2. Exact full-output inner-CV MSE selects final $\alpha \in \{0.1, 0.3, 0.6, 1.0, 2.0, 3.0, 6.0, 10.0\}$.
+3. Unseen test predictions use kernel ridge regression with a constant offset ($10^4$) approximating an unpenalized intercept:
 
 $$\hat{Y}_{\mathrm{test}} = (K_{\mathrm{test,train}} + 10^4)(K_{\mathrm{train,train}} + 10^4 + \alpha I)^{-1} Y_{\mathrm{train}}.$$
 
 ---
 
-## 6. Explicit On-Target Knockdown Intervention $\mathrm{do}(g\downarrow)$
+## 6. Explicit On-Target Knockdown Correction $\mathrm{do}(g\downarrow)$
 
-Whenever a held-out perturbation target $g$ belongs to the scored top-1,000 readout gene set ($12.9\%$–$21.9\%$ of test perturbations across the five screens), `apply_self_knockdown_intervention` sets its predicted self-expression shift $\hat{Y}_{g,g}$ to the median observed on-target shift across training perturbations present in the readout set ($-0.785$ to $-1.039$ log1p units, computed strictly on training data).
+Whenever a held-out perturbation target $g$ belongs to the scored top-1,000 readout gene set ($12.9\%$–$21.9\%$ of test perturbations across screens), `apply_self_knockdown_intervention` sets only the single self-coordinate $\hat{Y}_{g,g}$ to the median observed on-target shift across training perturbations present in the readout set ($-0.785$ to $-1.039$ log1p units, computed strictly on training data). No structural intervention is propagated to other genes; every baseline and neural variant is crossed factorially without and with $\mathrm{do}(g\downarrow)$.
 
 ---
 
-## 7. Zero-Architecture-Change Neural Plug-in Adapters
+## 7. Leak-Free Faithful Neural Plug-in Adapters
 
-Training-fitted VI-weighted CKG representations export directly into three published neural architectures without modifying any internal layers:
+Every `(outer fold, seed)` splits outer training data into 85% inner training (`inner_tr`) and 15% early-stopping validation (`inner_va`) **first**, fitting all CKG document-frequency filters and VI weights strictly on `inner_tr` using only the 1,000 scored target readouts:
 
-1. **TxPert (Exphormer-MG)** (`scripts/confirmatory_txpert.py`): Converts the training-fitted VI-weighted CKG union kernel and five individual semantic block kernels (`complex`, `goplus_enriched_dir`, `goplus_sharp_bridge`, `reg1_goplus_unsigned`, `tax_go`) into PyG top-$k$ (`k=20`) edge lists matching TxPert's `GSPGraph.process_graph(mode="top_20")` format. Evaluated both standalone (6-subgraph CKG multi-graph) and fused with STRING v11.5 (7-subgraph multi-graph).
-2. **PRESAGE** (`scripts/confirmatory_presage.py`): Appends five training-fitted VI-weighted SVD/dense CKG feature blocks to each published PRESAGE Zenodo knowledge tier (`MSigDB_GO`, `Knowledge_35`, `Full_40`), evaluated under both the PRESAGE PyTorch attention-pooling network and matched `PRESAGE_KRR`.
-3. **PertAdapt (`genbio-ai/GB.Cell-3M`)** (`scripts/confirmatory_pertadapt.py`): Uses frozen open HuggingFace `genbio-ai/GB.Cell-3M` (`aido_cell_3m`, 128-d per gene) basal embeddings computed via exact depth-token preprocessing and a FlashAttention-2-compatible PyTorch SDPA shim, replacing PertAdapt's untyped GO `SGConv` perturbation graph and untyped GO `PertAdapterNew` readout attention mask with our VI-weighted GO-Plus CKG graph and constitutive CKG readout mask.
+1. **TxPert (Exphormer-MG)** (`scripts/confirmatory_txpert.py`): Unmodified Exphormer-MG receiving 6-subgraph CKG multi-graph top-20 edge lists (or 7-subgraph STRING + CKG).
+2. **PRESAGE** (`scripts/confirmatory_presage.py`, `scripts/orix_presage_benchmark.py`): Faithful `PathwayMLP` (`BatchNorm1d`, `LeakyReLU`) + batched 5-head `GATConv` star pooling (`GATPool`) with mask-aware `pathway_weight_vector` skip, pure MSE loss, `inner_tr`-only SVD projection for $>256$d sources, and leak-free 3-fold inner-CV `PRESAGE_KRR`.
+3. **PertAdapt (`genbio-ai/GB.Cell-3M`)** (`scripts/confirmatory_pertadapt.py`): Faithful `GEARS_Model_Pert_Adapter_New_aido` (`to_out`, `bn_emb`, 1-layer `SGConv`, `BatchNorm1d` `pert_fuse`, 8-head graph-masked `PertAdapterNew`, `bn_pert_base`, `BatchNorm1d` `recovery_w`, gene-specific heads) trained with the published adaptive DE+MSE **`loss_adapt`** on `inner_tr` top-20 largest-$|y|$ readouts.

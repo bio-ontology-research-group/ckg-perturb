@@ -19,6 +19,7 @@ from ckg_perturb import (
     GO_OBO_V1_BLOCKS,
     OntologyCKG,
     REPO_ROOT,
+    ahlmann_eltze_lpm_fit_predict,
     apply_self_knockdown_intervention,
     apply_weighted_kernel,
     build_feature_matrix,
@@ -29,6 +30,8 @@ from ckg_perturb import (
     holm_bonferroni,
     idf_cosine_kernel,
     krr_fit_predict,
+    make_component_grouped_inner_splits,
+    make_random_feature_partition,
     optimize_mkl_mse,
     paired_gene_bootstrap,
     paired_gene_signflip_p,
@@ -297,6 +300,247 @@ def test_metrics_bootstrap_signflip_and_holm():
 
 def test_frozen_confirmatory_contract_sha256():
     sha_file = REPO_ROOT / "CONFIRMATORY_CONTRACT.sha256"
+    assert sha_file.exists()
+    for line in sha_file.read_text().splitlines():
+        if not line.strip():
+            continue
+        expected_hash, rel_name = line.split()
+        actual_hash = hashlib.sha256((REPO_ROOT / rel_name).read_bytes()).hexdigest()
+        assert actual_hash == expected_hash, f"Digest mismatch for {rel_name}"
+
+
+def test_go_obo_true_excludes_logical_definitions_and_flat_concat_has_zero_overwrites(tmp_path: Path):
+    """Verify R1.14 (include_ldefs=False excludes ldef restrictions from part_of/occurs_in/reg)
+    and R1.7 (flat_concat_goplus preserves uniquely prefixed keys with zero numerical overwrites).
+    """
+    go_path, gaf_path, cpx_path = _write_synthetic_ontology(tmp_path)
+    # Inject a part_of restriction ONLY inside logicalDefinitionAxioms (not in edges)
+    data = json.loads(go_path.read_text())
+    data["graphs"][0]["logicalDefinitionAxioms"].append(
+        {
+            "definedClassId": "http://purl.obolibrary.org/obo/GO_0000027",
+            "genusIds": ["http://purl.obolibrary.org/obo/GO_0022607"],
+            "restrictions": [
+                {"propertyId": "http://purl.obolibrary.org/obo/BFO_0000050", "fillerId": "http://purl.obolibrary.org/obo/GO_0005840"},
+            ],
+        }
+    )
+    go_path.write_text(json.dumps(data))
+
+    ckg_full = OntologyCKG.load(go_path, gaf_path, cpx_path, gaf_date_cutoff="20231231", include_ldefs=True)
+    ckg_obo = OntologyCKG.load(go_path, gaf_path, cpx_path, gaf_date_cutoff="20231231", include_ldefs=False)
+
+    assert "GO:0005840" in ckg_full.part_of.get("GO:0000027", set())
+    assert "GO:0005840" not in ckg_obo.part_of.get("GO:0000027", set())
+    assert len(ckg_obo.ldefs) == 0
+    assert len(ckg_obo.goplus_bridges) == 0
+
+    genes = ["RPL5", "RPL11", "BOP1", "NMD3", "TSC2"]
+    blocks = ckg_full.extract_ckg_v1_blocks(genes)
+    # Every (block, key) pair must appear uniquely prefixed in flat_concat_goplus with exact value preserved
+    for g in genes:
+        expected = {
+            f"{b}::{k}": v
+            for b in CKG_V1_BLOCKS
+            for k, v in blocks[b][g].items()
+        }
+        assert blocks["flat_concat_goplus"][g] == expected
+
+
+def test_random_feature_partition_preserves_exact_memberships():
+    """Verify R1.8: membership-preserving random 7-group partition retains exact union and values."""
+    genes = [f"G{i}" for i in range(12)]
+    flat = {g: {f"b{k % 3}::f{k}": float(k + 1) / 10.0 for k in range(21)} for g in genes}
+    parts = make_random_feature_partition(genes, flat, n_groups=7, seed=42)
+    assert len(parts) == 7
+    for g in genes:
+        reconstructed: dict[str, float] = {}
+        for pname, pmap in parts.items():
+            for fk, fv in pmap[g].items():
+                assert fk not in reconstructed, f"Feature {fk} duplicated across partitions"
+                reconstructed[fk] = fv
+        assert reconstructed == flat[g]
+
+
+def test_ahlmann_eltze_two_sided_lpm_recovers_low_rank_signal():
+    """Verify R1.6: exact two-sided solve_y_axb LPM recovers low-rank synthetic perturbation signal."""
+    rng = np.random.default_rng(123)
+    n_tr, n_va, n_ro, r = 60, 20, 80, 6
+    genes = [f"G{i}" for i in range(n_ro)]
+    # Construct correlated low-rank response matrix across all genes so training PCA loadings
+    # span the latent perturbation + readout space
+    U_lat = rng.standard_normal((n_ro, r))
+    K_true = rng.standard_normal((r, r)) * 0.5
+    D_clean = U_lat @ K_true @ U_lat.T
+    D_noisy = D_clean + 0.05 * rng.standard_normal(D_clean.shape)
+    perm = rng.permutation(n_tr)
+    inner_splits = [(np.setdiff1d(perm, perm[f::3]), perm[f::3]) for f in range(3)]
+    pred, best_pair = ahlmann_eltze_lpm_fit_predict(
+        D_noisy[:n_tr],
+        D_noisy[:n_tr],
+        genes[:n_tr],
+        genes[n_tr : n_tr + n_va],
+        genes,
+        np.arange(n_ro),
+        inner_splits,
+        pca_dim=r,
+        ridge_grid=(0.01, 0.1, 1.0),
+    )
+    assert pred.shape == (n_va, n_ro)
+    assert len(best_pair) == 2
+    corr = float(np.corrcoef(pred.ravel(), D_clean[n_tr : n_tr + n_va].ravel())[0, 1])
+    assert corr > 0.85
+
+
+def test_component_grouped_inner_splits_zero_mate_leakage():
+    """Verify R1.17: inner CV splits keep every Complex Portal connected component atomic."""
+    genes = [f"G{i}" for i in range(30)]
+    cpx_members = {
+        "C1": {"G0", "G1", "G2", "G3"},
+        "C2": {"G3", "G4", "G5"},  # bridged to C1 via G3 -> single component G0..G5
+        "C3": {"G10", "G11", "G12"},
+    }
+    gene_cpx: dict[str, set[str]] = {}
+    for cid, mem in cpx_members.items():
+        for g in mem:
+            gene_cpx.setdefault(g, set()).add(cid)
+    splits, comp_ids = make_component_grouped_inner_splits(genes, gene_cpx, cpx_members, n_splits=3, seed=7)
+    assert len(splits) == 3
+    for itr, iva in splits:
+        tr_comps = {comp_ids[genes[i]] for i in itr}
+        va_comps = {comp_ids[genes[i]] for i in iva}
+        assert tr_comps.isdisjoint(va_comps), "Complex connected component leaked across inner CV split!"
+
+
+def test_exact_full_output_mkl_mse_matches_direct_krr():
+    """Verify R1.13: optimize_mkl_mse evaluates exact full-output MSE even when n_outputs > 64."""
+    rng = np.random.default_rng(99)
+    n_tr, n_out = 30, 100
+    # Put all signal in dimensions 64..99 (orthogonal to top-64 noise coordinates)
+    Y_tr = np.zeros((n_tr, n_out))
+    Y_tr[:, :64] = 0.05 * rng.standard_normal((n_tr, 64))
+    grp = np.arange(n_tr) % 3
+    sig = rng.standard_normal((3, 36))
+    Y_tr[:, 64:] = sig[grp] + 0.05 * rng.standard_normal((n_tr, 36))
+
+    # Good kernel aligns with grp; bad kernel is random noise
+    G_good = np.eye(3)[grp]
+    K_good = G_good @ G_good.T
+    Z_bad = rng.standard_normal((n_tr, 10))
+    Z_bad /= np.linalg.norm(Z_bad, axis=1, keepdims=True)
+    K_bad = Z_bad @ Z_bad.T
+
+    perm = rng.permutation(n_tr)
+    inner_splits = [(np.setdiff1d(perm, perm[f::3]), perm[f::3]) for f in range(3)]
+    fold_Ks = [
+        {
+            "good": (K_good[np.ix_(itr, itr)], K_good[np.ix_(iva, itr)], np.diag(K_good)[itr], np.diag(K_good)[iva]),
+            "bad": (K_bad[np.ix_(itr, itr)], K_bad[np.ix_(iva, itr)], np.diag(K_bad)[itr], np.diag(K_bad)[iva]),
+        }
+        for itr, iva in inner_splits
+    ]
+    w, alpha = optimize_mkl_mse(inner_splits, fold_Ks, Y_tr, ["good", "bad"])
+    assert w["good"] > w["bad"]
+    assert alpha > 0.0
+
+
+def test_run_confirmatory_ckg_command_smoke(tmp_path: Path):
+    """Verify R1.18: scripts/run_confirmatory_ckg.py imports cleanly and executes run_benchmark
+    end-to-end (loading, fitting all controls, prediction saving, and scoring) without NameError.
+    """
+    import importlib.util
+    import pandas as pd
+    from ckg_perturb.datasets import PerturbFold
+
+    go_path, gaf_path, cpx_path = _write_synthetic_ontology(tmp_path)
+    # Build synthetic 24-gene perturbation fold using the 5 ontology genes + 19 extra genes
+    genes = ["RPL5", "RPL11", "BOP1", "NMD3", "TSC2"] + [f"G{i}" for i in range(19)]
+    rng = np.random.default_rng(2026)
+    n_ro = 24
+    D_all = rng.standard_normal((len(genes), n_ro)) * 0.2
+    D_all[:4] += rng.standard_normal((1, n_ro))  # coherent ribosome cluster
+    tr_g, ev_g = genes[:18], genes[18:]
+    fold = PerturbFold(
+        name="smoke_fold0",
+        train_genes=tr_g,
+        eval_genes=ev_g,
+        D_train_full=D_all[:18],
+        D_train_top=D_all[:18],
+        D_eval_top=D_all[18:],
+        ctrl_full=np.zeros(n_ro),
+        readout_genes=genes,
+        top_idx=np.arange(n_ro),
+    )
+
+    # Write minimal STRING parquet using TxPert schema (regulator, target, weight)
+    str_pq = tmp_path / "string_smoke.parquet"
+    pd.DataFrame({"regulator": ["RPL5", "BOP1"], "target": ["RPL11", "NMD3"], "weight": [0.9, 0.8]}).to_parquet(str_pq)
+
+    spec = importlib.util.spec_from_file_location("run_confirmatory_ckg", REPO_ROOT / "scripts/run_confirmatory_ckg.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+
+    # Patch STRING path to our synthetic parquet and run full benchmark with empty source_screens
+    orig_pq = mod.STRING_PARQUET
+    try:
+        mod.STRING_PARQUET = str_pq
+        ckg = OntologyCKG.load(go_path, gaf_path, cpx_path, include_ldefs=True)
+        ckg_obo = OntologyCKG.load(go_path, gaf_path, cpx_path, include_ldefs=False)
+        out_dir = tmp_path / "out"
+        res = mod.run_benchmark("smoke_ds", [fold], ckg, ckg_obo, source_screens=[], out_dir=out_dir, component_grouped_inner=True)
+    finally:
+        mod.STRING_PARQUET = orig_pq
+
+    assert "ckg_pert" in res
+    assert "random_7group_mkl_vi" in res
+    assert "lpm_selftrained_exact" in res
+    saved_json = json.loads((out_dir / "ckg_confirmatory_smoke_ds.json").read_text())
+    assert "ckg_pert" in saved_json["variants"]
+    assert (out_dir / "ckg_confirmatory_smoke_ds_per_pert.npz").exists()
+    assert (out_dir / "ckg_confirmatory_smoke_ds_predictions.npz").exists()
+    # Also verify other_screen_kernel no longer raises NameError on ds_mod
+    K_empty = mod.other_screen_kernel(["RPL5", "RPL11"], [])
+    assert K_empty.shape == (2, 2)
+
+
+def test_flat_non_cpx_svd_kernel_and_component_ids(tmp_path):
+    from ckg_perturb.models import compute_complex_component_ids, svd_embedding_cosine_kernel
+
+    go_path, gaf_path, cpx_path = _write_synthetic_ontology(tmp_path)
+    ckg = OntologyCKG.load(go_path, gaf_path, cpx_path, include_ldefs=True)
+    genes = ["RPL5", "RPL11", "BOP1", "NMD3", "TSC2"]
+    blks = ckg.extract_ckg_v1_blocks(genes)
+    # flat_non_cpx_goplus must exclude all complex:: keys while keeping non-complex keys exact
+    for g in genes:
+        assert all(not k.startswith("complex::") for k in blks["flat_non_cpx_goplus"][g])
+        expected_non_cpx = {k: v for k, v in blks["flat_concat_goplus"][g].items() if not k.startswith("complex::")}
+        assert blks["flat_non_cpx_goplus"][g] == expected_non_cpx
+
+    # Component clustering must group RPL5 and RPL11 into one cluster and keep NMD3 singleton
+    comps = compute_complex_component_ids(genes, ckg.gene_complexes, ckg.complex_members)
+    assert comps[0] == comps[1]
+    assert comps[3] != comps[0]
+
+    # Dense SVD/LSA cosine kernel must match direct truncated SVD exactly
+    rng = np.random.default_rng(7)
+    X = rng.integers(0, 2, size=(16, 40)).astype(np.float64)
+    tr_idx = np.arange(12)
+    K_svd = svd_embedding_cosine_kernel(X, tr_idx, n_components=6)
+    assert K_svd.shape == (16, 16)
+    assert np.allclose(K_svd, K_svd.T, atol=1e-10)
+    # Check invariance to held-out feature values not changing training SVD basis
+    X_tr = X[tr_idx]
+    df = (X_tr != 0).sum(axis=0).astype(np.float64)
+    idf = np.log((len(tr_idx) + 1.0) / (df + 1.0)) + 1.0
+    _, _, Vt = np.linalg.svd(X_tr * idf[None, :], full_matrices=False)
+    Z = (X * idf[None, :]) @ Vt[:6].T
+    Zn = Z / np.maximum(np.linalg.norm(Z, axis=1, keepdims=True), 1e-12)
+    assert np.allclose(K_svd, Zn @ Zn.T, atol=1e-8)
+
+
+def test_prospective_orion_contract_sha256():
+    sha_file = REPO_ROOT / "PROSPECTIVE_ORION_CONTRACT.sha256"
     assert sha_file.exists()
     for line in sha_file.read_text().splitlines():
         if not line.strip():

@@ -187,6 +187,7 @@ class OntologyCKG:
         omnipath_tsv: Optional[Path] = None,
         gaf_date_cutoff: Optional[str] = None,
         exclude_evidence: Tuple[str, ...] = ("ND",),
+        include_ldefs: bool = True,
     ) -> "OntologyCKG":
         ckg = cls()
         raw = json.loads(Path(go_plus_elk_json).read_text())
@@ -249,7 +250,7 @@ class OntologyCKG:
         n_ldef_restr = 0
         n_bridges = 0
         n_ext_ldef = 0
-        for ldef in graph.get("logicalDefinitionAxioms", []):
+        for ldef in (graph.get("logicalDefinitionAxioms", []) if include_ldefs else []):
             cid = _to_curie(_short_id(ldef.get("definedClassId", "")))
             if not cid.startswith("GO:"):
                 continue
@@ -454,7 +455,7 @@ class OntologyCKG:
             - complex: Complex Portal constitutive subunits
             - direct_go: direct GO annotations
             - part_of: constitutive part_of + occurs_in closure
-            - tax_go: GO-to-GO is_a ancestors (disjunctive taxonomy)
+            - tax_go: GO-to-GO is_a ancestors (taxonomic subsumptions)
             - mech_go: Theorem 2 early-response signed consequences using go.obo reg edges ONLY
           GO-Plus logical-definition blocks (100% absent from go.obo!):
             - goplus_bridge: unified BP<->CC<->MF bridge target space (links e.g. ribosome assembly
@@ -606,6 +607,8 @@ class OntologyCKG:
                 "untyped_go",
                 "flat_all_obo",
                 "flat_all_goplus",
+                "flat_concat_goplus",
+                "flat_non_cpx_goplus",
             )
         }
 
@@ -727,5 +730,16 @@ class OntologyCKG:
                 **blks["goplus_ext"][g],
                 **{f"R:{k}": v for k, v in blks["reg1_goplus_unsigned"][g].items()},
             }
+            # Non-overwriting prefixed concatenation of the exact 7 CKG blocks (zero key collisions)
+            flat_cat: Dict[str, float] = {}
+            flat_non_cpx: Dict[str, float] = {}
+            for bname in CKG_V1_BLOCKS:
+                for fk, fv in blks[bname][g].items():
+                    key = f"{bname}::{fk}"
+                    flat_cat[key] = fv
+                    if bname != "complex":
+                        flat_non_cpx[key] = fv
+            blks["flat_concat_goplus"][g] = flat_cat
+            blks["flat_non_cpx_goplus"][g] = flat_non_cpx
 
         return blks

@@ -5,34 +5,34 @@
     "n_bridged_nocpx": 122,
     "n_ext_ldef": 531,
     "delta_rsys_all": {
-      "delta": -0.000987365441707396,
-      "ci_lo": -0.005645213682235643,
-      "ci_hi": 0.0034320380939318984,
+      "delta": -0.0009857460913291806,
+      "ci_lo": -0.004657836795537995,
+      "ci_hi": 0.002669013063417612,
       "n_obs": 544,
       "n_genes": 479
     },
     "delta_rsys_bridged_nocpx": {
-      "delta": 0.004502522808119827,
-      "ci_lo": -0.010258118313858788,
-      "ci_hi": 0.018950014683883395,
+      "delta": -0.0013999088533346612,
+      "ci_lo": -0.012734037915912403,
+      "ci_hi": 0.0093028009323569,
       "n_obs": 122,
       "n_genes": 109
     },
     "delta_cent_all": {
-      "delta": 0.002041729976123289,
-      "ci_lo": -0.00012015377714704184,
-      "ci_hi": 0.004184869518848741,
+      "delta": 0.004944920772737142,
+      "ci_lo": 0.0027261174760657156,
+      "ci_hi": 0.007339389610328332,
       "n_obs": 544,
       "n_genes": 479
     },
     "mean_mkl_weights": {
-      "complex": 0.548,
-      "goplus_enriched_dir": 0.137,
+      "complex": 0.588,
+      "goplus_enriched_dir": 0.147,
       "goplus_ext": 0.0,
-      "goplus_sharp_bridge": 0.137,
+      "goplus_sharp_bridge": 0.074,
       "part_of": 0.014,
-      "reg1_goplus_unsigned": 0.027,
-      "tax_go": 0.137
+      "reg1_goplus_unsigned": 0.029,
+      "tax_go": 0.147
     }
   },
   "replogle_rpe1_essential": {
@@ -41,34 +41,34 @@
     "n_bridged_nocpx": 207,
     "n_ext_ldef": 738,
     "delta_rsys_all": {
-      "delta": -2.4484901685456733e-05,
-      "ci_lo": -0.004120954456292071,
-      "ci_hi": 0.003993585816456857,
+      "delta": 0.005757783744773647,
+      "ci_lo": 0.00016020723731844953,
+      "ci_hi": 0.011539927119417627,
       "n_obs": 768,
       "n_genes": 681
     },
     "delta_rsys_bridged_nocpx": {
-      "delta": 0.0027613791683899235,
-      "ci_lo": -0.006572151978221091,
-      "ci_hi": 0.01261770777519383,
+      "delta": 0.006089781479979251,
+      "ci_lo": -0.008927350331132388,
+      "ci_hi": 0.020252938506308514,
       "n_obs": 207,
       "n_genes": 179
     },
     "delta_cent_all": {
-      "delta": 0.0001801838555265453,
-      "ci_lo": -0.001723147873991727,
-      "ci_hi": 0.002125707277373972,
+      "delta": -0.0009621137946040029,
+      "ci_lo": -0.0035731243299253223,
+      "ci_hi": 0.001794049468266204,
       "n_obs": 768,
       "n_genes": 681
     },
     "mean_mkl_weights": {
-      "complex": 0.572,
-      "goplus_enriched_dir": 0.213,
+      "complex": 0.64,
+      "goplus_enriched_dir": 0.16,
       "goplus_ext": 0.0,
-      "goplus_sharp_bridge": 0.029,
-      "part_of": 0.05,
-      "reg1_goplus_unsigned": 0.029,
-      "tax_go": 0.108
+      "goplus_sharp_bridge": 0.032,
+      "part_of": 0.055,
+      "reg1_goplus_unsigned": 0.032,
+      "tax_go": 0.08
     }
   },
   "nadig_hepg2": {
@@ -77,34 +77,34 @@
     "n_bridged_nocpx": 389,
     "n_ext_ldef": 1677,
     "delta_rsys_all": {
-      "delta": 0.0009365996117085718,
-      "ci_lo": -0.0015858504385277026,
-      "ci_hi": 0.003572877563709722,
+      "delta": 0.002422576679376309,
+      "ci_lo": 8.21439301475959e-05,
+      "ci_hi": 0.004800485112627569,
       "n_obs": 2160,
       "n_genes": 2160
     },
     "delta_rsys_bridged_nocpx": {
-      "delta": 0.0005764346346084079,
-      "ci_lo": -0.0070696144448859945,
-      "ci_hi": 0.008093010044979348,
+      "delta": 0.00455215450510173,
+      "ci_lo": -0.0021855194664465107,
+      "ci_hi": 0.011476563834513304,
       "n_obs": 389,
       "n_genes": 389
     },
     "delta_cent_all": {
-      "delta": 0.002351336255048553,
-      "ci_lo": 0.0009796070722694864,
-      "ci_hi": 0.0038613098307123807,
+      "delta": -0.000716464724585374,
+      "ci_lo": -0.0023041000687462404,
+      "ci_hi": 0.0009152380338575235,
       "n_obs": 2160,
       "n_genes": 2160
     },
     "mean_mkl_weights": {
-      "complex": 0.676,
-      "goplus_enriched_dir": 0.085,
-      "goplus_ext": 0.013,
-      "goplus_sharp_bridge": 0.085,
-      "part_of": 0.044,
-      "reg1_goplus_unsigned": 0.013,
-      "tax_go": 0.085
+      "complex": 0.718,
+      "goplus_enriched_dir": 0.079,
+      "goplus_ext": 0.014,
+      "goplus_sharp_bridge": 0.057,
+      "part_of": 0.036,
+      "reg1_goplus_unsigned": 0.007,
+      "tax_go": 0.09
     }
   },
   "nadig_jurkat": {
@@ -113,34 +113,34 @@
     "n_bridged_nocpx": 410,
     "n_ext_ldef": 1763,
     "delta_rsys_all": {
-      "delta": 0.0007198562871604882,
-      "ci_lo": -0.0016491831274799804,
-      "ci_hi": 0.002957415467986717,
+      "delta": 0.003886953504371612,
+      "ci_lo": 0.001954836655158947,
+      "ci_hi": 0.005836552941919575,
       "n_obs": 2270,
       "n_genes": 2270
     },
     "delta_rsys_bridged_nocpx": {
-      "delta": 0.00447703302440068,
-      "ci_lo": -0.003622257912997043,
-      "ci_hi": 0.012999711138191547,
+      "delta": 0.006367986722002679,
+      "ci_lo": -0.0004094777611964638,
+      "ci_hi": 0.01323327821269256,
       "n_obs": 410,
       "n_genes": 410
     },
     "delta_cent_all": {
-      "delta": 0.0008227091052309128,
-      "ci_lo": -0.0005972663885404208,
-      "ci_hi": 0.002306697396699439,
+      "delta": -0.0017630870068364591,
+      "ci_lo": -0.0028610535733387776,
+      "ci_hi": -0.0006787836352850785,
       "n_obs": 2270,
       "n_genes": 2270
     },
     "mean_mkl_weights": {
-      "complex": 0.679,
-      "goplus_enriched_dir": 0.117,
-      "goplus_ext": 0.007,
-      "goplus_sharp_bridge": 0.075,
-      "part_of": 0.027,
-      "reg1_goplus_unsigned": 0.02,
-      "tax_go": 0.075
+      "complex": 0.653,
+      "goplus_enriched_dir": 0.119,
+      "goplus_ext": 0.0,
+      "goplus_sharp_bridge": 0.048,
+      "part_of": 0.04,
+      "reg1_goplus_unsigned": 0.032,
+      "tax_go": 0.107
     }
   },
   "replogle_k562_gwps": {
@@ -149,34 +149,34 @@
     "n_bridged_nocpx": 941,
     "n_ext_ldef": 3418,
     "delta_rsys_all": {
-      "delta": 0.00014276448320198293,
-      "ci_lo": -0.0011993534913422813,
-      "ci_hi": 0.0014346077676378668,
+      "delta": 0.0008039957632196452,
+      "ci_lo": -0.000781832706532495,
+      "ci_hi": 0.002362479959794037,
       "n_obs": 3646,
       "n_genes": 3646
     },
     "delta_rsys_bridged_nocpx": {
-      "delta": 0.0028632212901716324,
-      "ci_lo": -0.0008757269164383388,
-      "ci_hi": 0.006551732012493442,
+      "delta": 0.00546117375936123,
+      "ci_lo": 0.001336620692403881,
+      "ci_hi": 0.009438766707503012,
       "n_obs": 941,
       "n_genes": 941
     },
     "delta_cent_all": {
-      "delta": 0.002425527301850415,
-      "ci_lo": 0.0018372430010437665,
-      "ci_hi": 0.0030462458817162607,
+      "delta": 0.0013496472642467235,
+      "ci_lo": 0.0003660489936672864,
+      "ci_hi": 0.002365330080856734,
       "n_obs": 3646,
       "n_genes": 3646
     },
     "mean_mkl_weights": {
-      "complex": 0.714,
-      "goplus_enriched_dir": 0.089,
+      "complex": 0.485,
+      "goplus_enriched_dir": 0.19,
       "goplus_ext": 0.0,
-      "goplus_sharp_bridge": 0.036,
-      "part_of": 0.036,
-      "reg1_goplus_unsigned": 0.036,
-      "tax_go": 0.089
+      "goplus_sharp_bridge": 0.058,
+      "part_of": 0.051,
+      "reg1_goplus_unsigned": 0.073,
+      "tax_go": 0.142
     }
   },
   "replogle_k562_gwps_cpx_ood": {
@@ -185,34 +185,34 @@
     "n_bridged_nocpx": 1530,
     "n_ext_ldef": 3418,
     "delta_rsys_all": {
-      "delta": 0.0011874893541094598,
-      "ci_lo": -0.0003609316006956769,
-      "ci_hi": 0.0027329001664984144,
+      "delta": 0.004292328821891009,
+      "ci_lo": 0.0010768565219328218,
+      "ci_hi": 0.0077623848476643,
       "n_obs": 3646,
-      "n_genes": 3646
+      "n_genes": 2521
     },
     "delta_rsys_bridged_nocpx": {
-      "delta": 0.0032584102081246085,
-      "ci_lo": 0.0004773165278438197,
-      "ci_hi": 0.006106326272576417,
+      "delta": 0.004388261682981572,
+      "ci_lo": -0.0006930014484985145,
+      "ci_hi": 0.009434260305557543,
       "n_obs": 1530,
-      "n_genes": 1530
+      "n_genes": 908
     },
     "delta_cent_all": {
-      "delta": 0.00475064818790058,
-      "ci_lo": 0.0040274277139956925,
-      "ci_hi": 0.005481739987019746,
+      "delta": 0.0031289117540412715,
+      "ci_lo": 0.0013890897046394972,
+      "ci_hi": 0.004760942398131884,
       "n_obs": 3646,
-      "n_genes": 3646
+      "n_genes": 2521
     },
     "mean_mkl_weights": {
-      "complex": 0.709,
-      "goplus_enriched_dir": 0.089,
-      "goplus_ext": 0.007,
-      "goplus_sharp_bridge": 0.035,
-      "part_of": 0.035,
-      "reg1_goplus_unsigned": 0.035,
-      "tax_go": 0.089
+      "complex": 0.165,
+      "goplus_enriched_dir": 0.221,
+      "goplus_ext": 0.013,
+      "goplus_sharp_bridge": 0.221,
+      "part_of": 0.111,
+      "reg1_goplus_unsigned": 0.125,
+      "tax_go": 0.144
     }
   }
 }

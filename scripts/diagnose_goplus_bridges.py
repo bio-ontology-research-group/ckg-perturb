@@ -47,12 +47,13 @@ def main():
         z = np.load(CONF_DIR / f"ckg_confirmatory_{ds}_per_pert.npz", allow_pickle=True)
         genes = [str(g) for g in z["genes"].tolist()]
         no_cpx = z["no_cpx_mask"].astype(bool)
+        clusters = [str(c) for c in z["component_ids"].tolist()] if (ds == "replogle_k562_gwps_cpx_ood" and "component_ids" in z.files) else genes
         rs_gp = z["ckg_pert_no_selfdo__r_sys"]
-        rs_obo = z["mkl_go_obo_vi__r_sys"]
-        rs_flat = z["flat_goplus_vi__r_sys"]
+        rs_obo = z["mkl_go_obo_true_vi__r_sys"]
+        rs_flat = z["flat_concat_vi__r_sys"]
         rs_ug = z["untyped_go_krr__r_sys"]
         ce_gp = z["ckg_pert_no_selfdo__centroid_acc"]
-        ce_obo = z["mkl_go_obo_vi__centroid_acc"]
+        ce_obo = z["mkl_go_obo_true_vi__centroid_acc"]
 
         # Identify which eval perturbations have >=1 GO-Plus sharp bridge link (not already a direct GO term of the gene)
         # that connects to a training gene's constitutive GO term!
@@ -94,9 +95,9 @@ def main():
         for k in w_keys:
             w_mean[k] = round(float(np.mean([sp["w"].get(k, 0.0) / max(sum(sp["w"].values()), 1e-9) for sp in splits])), 3)
 
-        b_all = paired_gene_bootstrap(rs_gp, rs_obo, genes, n_boot=2000)
-        b_br = paired_gene_bootstrap(rs_gp[bm_nocpx], rs_obo[bm_nocpx], [g for g, m in zip(genes, bm_nocpx) if m], n_boot=2000) if bm_nocpx.sum() >= 5 else None
-        b_cent = paired_gene_bootstrap(ce_gp, ce_obo, genes, n_boot=2000)
+        b_all = paired_gene_bootstrap(rs_gp, rs_obo, clusters, n_boot=5000, seed=20261208)
+        b_br = paired_gene_bootstrap(rs_gp[bm_nocpx], rs_obo[bm_nocpx], [c for c, m in zip(clusters, bm_nocpx) if m], n_boot=5000, seed=20261208) if bm_nocpx.sum() >= 5 else None
+        b_cent = paired_gene_bootstrap(ce_gp, ce_obo, clusters, n_boot=5000, seed=20261208)
 
         print(
             f"[{ds:28s}] n={len(genes):4d} noCPX={no_cpx.sum():4d} bridged&noCPX={bm_nocpx.sum():4d} ext={em.sum():4d} | "

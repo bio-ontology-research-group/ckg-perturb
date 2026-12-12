@@ -23,10 +23,10 @@ Resolves all paths from environment variables (`CKG_DATA_ROOT`, `CKG_EXTERNAL_DI
 ### `OntologyCKG`
 Dataclass encapsulating an ELK-classified GO-Plus ontology graph, human GAF annotations, and Complex Portal memberships.
 
-- **`OntologyCKG.load(go_plus_elk_json, gaf_gz, complex_portal_tsv, omnipath_tsv=None, gaf_date_cutoff=None, exclude_evidence=('ND',)) -> OntologyCKG`**  
-  Parses ELK-classified GO-Plus JSON (`nodes`, `edges`, `logicalDefinitionAxioms`), loads human GAF 2.2 excluding `NOT` qualifiers, `exclude_evidence`, and annotations dated after `gaf_date_cutoff` (`YYYYMMDD`), and parses Complex Portal human complexes. Populates `.stats` with verified node/edge/axiom counts.
+- **`OntologyCKG.load(go_plus_elk_json, gaf_gz, complex_portal_tsv, omnipath_tsv=None, gaf_date_cutoff=None, exclude_evidence=('ND',), include_ldefs=True) -> OntologyCKG`**  
+  Parses ELK-classified GO-Plus JSON (`nodes`, `edges`, and when `include_ldefs=True`, `logicalDefinitionAxioms`), loads human GAF 2.2 excluding `NOT` qualifiers, `exclude_evidence`, and annotations dated after `gaf_date_cutoff` (`YYYYMMDD`), and parses Complex Portal human complexes. When `include_ldefs=False`, reads strictly `edges` so zero GO-Plus logical-definition restrictions enter `part_of`, `occurs_in`, or regulatory maps. Populates `.stats` with verified node/edge/axiom counts.
 - **`extract_ckg_v1_blocks(genes: List[str]) -> Dict[str, Dict[str, Dict[str, float]]]`**  
-  Materializes all 7 frozen `CKG_V1_BLOCKS`, `GO_OBO_V1_BLOCKS`, `untyped_go`, `flat_all_obo`, and `flat_all_goplus` (`block_name -> gene_symbol -> {feature_key: weight}`). Flat comparators are built after `reg1` alignment so they carry the exact same materialized facts without block separation.
+  Materializes all 7 frozen `CKG_V1_BLOCKS`, `GO_OBO_V1_BLOCKS`, `untyped_go`, `flat_all_obo`, `flat_all_goplus`, and zero-overwrite `flat_concat_goplus` (uniquely prefixing keys `f"{block}::{feature}"` with zero membership overwrites).
 - **`transitive_closure(rel_map, seeds, max_depth=10) -> Set[str]`**  
   Bounded-depth transitive closure over a directed relation map (`part_of` or `is_a`).
 - **`early_response_knockdown(gene, max_mech_steps=1, include_goplus=True) -> Tuple[Dict[str, int], Set[str]]`**  
@@ -42,23 +42,29 @@ Dataclass encapsulating an ELK-classified GO-Plus ontology graph, human GAF anno
 - **`idf_cosine_kernel(X, train_idx) -> np.ndarray`**  
   Standard IDF-weighted cosine kernel fit strictly on `train_idx` (used for the `no-VI` and `Untyped GO` ablations).
 - **`residual_agreement_weights(X_train, R_res_train, power=1.0, use_odds=False) -> np.ndarray`**  
-  Computes per-feature Proposition 1 off-diagonal perturbation-specific residual agreement $a_j$, clipping $a_j \le 0$ to zero.
-- **`version_invariant_kernel_loo(X_train, D_train_full, power=1.0, use_odds=False, with_idf=True) -> Tuple[np.ndarray, np.ndarray]`**  
-  Fits Proposition 1 VI weights $w_j = \max(0, a_j)^{\mathrm{power}} \cdot \mathrm{idf}_j^2$ strictly on training profiles and returns `(K_train, w)`.
+  Computes per-feature off-diagonal perturbation-specific residual agreement $a_j$, clipping $a_j \le 0$ to zero.
+- **`version_invariant_kernel_loo(X_train, D_train, power=1.0, use_odds=False, with_idf=True) -> Tuple[np.ndarray, np.ndarray]`**  
+  Fits empirical VI weights $w_j = \max(0, a_j)^{\mathrm{power}} \cdot \mathrm{idf}_j^2$ strictly on training profiles and returns `(K_train, w)`.
 - **`apply_weighted_kernel(X_all, w) -> np.ndarray`**  
   Applies learned feature weights $\sqrt{w_j}$ across all genes and returns the L2-normalized positive semi-definite cosine kernel.
 - **`combine_kernels(Ks, weights, cos_norm=False) -> np.ndarray`**  
   Scale-normalized convex combination $K_{\mathrm{comb}} = (\sum_b \gamma_b K_b)/(\sum_b \gamma_b)$.
 
-### Nested Inner-CV MKL, KRR, Intervention, and Null Controls
+### Exact MKL, KRR, Surgical Controls, and Intervention
 - **`optimize_mkl_mse(inner_splits, fold_Ks, Y_train, block_order, ...) -> Tuple[Dict[str, float], float]`**  
-  Two-pass coordinate search minimizing exact 3-fold inner-CV MSE in the top-64 SVD subspace of `Y_train`, followed by exact full-1,000-gene inner-CV MSE selection of ridge parameter `alpha`.
+  Two-pass coordinate search minimizing **exact full-output 3-fold inner-CV MSE** directly via Cholesky factorization across all target columns of `Y_train` (no low-rank target projection), followed by exact full-output inner-CV selection of ridge parameter `alpha`.
 - **`select_single_alpha_mse(inner_splits, fold_Ks, Y_train, block_name, ...) -> float`**  
-  Selects ridge parameter `alpha` via exact 3-fold inner-CV MSE for single-kernel comparators (`Untyped GO`, `Flat+VI`, `STRING`).
+  Selects ridge parameter `alpha` via exact full-output 3-fold inner-CV MSE for single-kernel comparators (`Untyped GO`, `flat_concat_vi`, `STRING`).
 - **`krr_fit_predict(K_train, K_eval_train, Y_train, alpha) -> np.ndarray`**  
   Closed-form kernel ridge regression with $10^4$ intercept offset.
+- **`ahlmann_eltze_lpm_fit_predict(Y_train_full, Y_train_top, train_genes, eval_genes, readout_genes_full, inner_splits, ...) -> np.ndarray`**  
+  Faithful two-sided linear perturbation model (`solve_y_axb`) matching Ahlmann-Eltze et al. (2025) with training-only PCA embeddings and inner-CV selection of $(\lambda_A, \lambda_B)$.
+- **`make_random_feature_partition(flat_concat_dict, genes, n_groups=7, block_sizes=None, seed=20261208) -> Dict[str, Dict[str, Dict[str, float]]]`**  
+  Membership-preserving random partition of `flat_concat_goplus` into 7 equal-expressiveness MKL blocks for surgical semantic-typing control `S1a`.
+- **`make_component_grouped_inner_splits(train_genes, component_ids, n_folds=3, seed=20261208) -> List[Tuple[np.ndarray, np.ndarray]]`**  
+  Groups inner 3-fold CV splits atomically by Complex Portal connected components for zero-mate OOD hyperparameter selection.
 - **`apply_self_knockdown_intervention(preds, eval_genes, readout_genes_top, train_genes, Y_train_top) -> np.ndarray`**  
-  Applies explicit $\mathrm{do}(g\downarrow)$ by setting $\hat{Y}_{g,g}$ to the training-median on-target knockdown shift whenever $g$ belongs to `readout_genes_top`.
+  Applies explicit $\mathrm{do}(g\downarrow)$ by setting only the single self-coordinate $\hat{Y}_{g,g}$ to the training-median on-target knockdown shift whenever $g$ belongs to `readout_genes_top`.
 - **`curveball_shuffle_features(genes, feat_dict, seed=20261208, n_trades=50) -> Dict[str, Dict[str, float]]`**  
   Degree-preserving bipartite randomization (Strona et al. Curveball algorithm) preserving exact per-gene and per-class degrees.
 
@@ -74,19 +80,18 @@ Dataclass containing `name`, `train_genes`, `eval_genes`, `readout_genes`, `top_
 - **`load_nadig_outer_folds(cell_line, top_k=1000, allow_test=False) -> List[PerturbFold]`**: All 5 outer CV folds for `hepg2` and `jurkat`.
 - **`load_replogle_gwps_outer_folds(min_cells=50, top_k=1000, strong_only=True, allow_test=False, seed=20261208) -> List[PerturbFold]`**: 5-fold outer CV on Replogle K562 GWPS strong perturbations ($n=3{,}646$).
 - **`load_replogle_gwps_cpx_ood_folds(ckg, min_cells=50, top_k=1000, strong_only=True, allow_test=False, seed=20261208) -> List[PerturbFold]`**: 5-fold Complex-Held-Out OOD split partitioning Complex Portal connected components atomically across folds (asserts `leaked_mates == 0` on every fold).
-- **`load_nadig_dev_fold(...)` / `load_replogle_gwps(...)`**: Development-split loaders used strictly prior to confirmatory freezing.
 
 ---
 
 ## `ckg_perturb.metrics`
 
 - **`evaluate_predictions(pred_delta, obs_delta, train_mean_delta) -> dict[str, np.ndarray]`**  
-  Returns per-perturbation vectors for `r_sys`, `r_sys20`, `r_delta`, `l2`, `centroid_acc`, `retrieval`, and `top20_mse`.
+  Returns per-perturbation vectors for `r_sys`, `r_sys20` (top-20 largest $|\tilde{y}|$ residual readouts), `r_delta`, `l2`, `centroid_acc`, `retrieval`, and `top20_mse` (top-20 largest $|y|$ control-subtracted readouts).
 - **`summarize_metrics(m, mask=None) -> dict[str, float]`**  
-  Computes finite means across all observations or a boolean stratum mask (e.g., `noCPX`).
-- **`paired_gene_bootstrap(vals_a, vals_b, genes, n_boot=5000, seed=20261208) -> dict[str, float]`**  
-  Paired gene-cluster bootstrap returning `delta`, `ci_lo`, `ci_hi`, and `p_two_sided`, keeping repeated seed observations of the same gene together.
-- **`paired_gene_signflip_p(vals_a, vals_b, genes, n_perm=10000, seed=20261208) -> float`**  
-  Two-sided exact/Monte Carlo paired gene-cluster sign-flip permutation $p$-value.
+  Computes finite means across all observations or a boolean stratum mask (e.g., `noCPX` or `untouched`).
+- **`paired_gene_bootstrap(vals_a, vals_b, clusters, n_boot=5000, seed=20261208) -> dict[str, float]`**  
+  Paired cluster bootstrap returning `delta`, `ci_lo`, `ci_hi`, and `p_two_sided` (gene clusters on standard screens; Complex Portal connected-component clusters on GWPS OOD).
+- **`paired_gene_signflip_p(vals_a, vals_b, clusters, n_perm=10000, seed=20261208) -> float`**  
+  Two-sided exact/Monte Carlo paired cluster sign-flip permutation $p$-value.
 - **`holm_bonferroni(pvals: list[float]) -> list[float]`**  
   Step-down Holm-Bonferroni family-wise error rate adjustment.

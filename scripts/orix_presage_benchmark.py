@@ -150,12 +150,16 @@ def load_presage_embeddings(all_genes: List[str], rel_paths: List[str], pca_dim:
     return out
 
 
-class PRESAGENet(nn.Module):
-    """Faithful PyTorch implementation of PRESAGE (Genentech/PRESAGE src/presage.py):
-      - Per-source PathwayMLP encoder (in_dim -> 128 -> 512, LeakyReLU)
-      - Mask-aware LearnableWeightPool + per-gene attention gate (temperature=0.15)
-      - Linear ItemMLP decoder (512 -> out_dim, matching defaults_config.json item_nlayers=0)
-      - Pure MSE loss (matching PRESAGE.compute_loss line 239)
+from torch_geometric.nn import GATConv
+
+
+class PRESAGEGATNet(nn.Module):
+    """Faithful PyTorch implementation of PRESAGE (Genentech/PRESAGE src/presage.py:310-510):
+      - Per-source PathwayMLP encoder (Linear -> BatchNorm1d -> LeakyReLU -> Linear, Xavier init)
+      - Exact 5-head GATPool (GATConv(item_hidden, item_hidden, heads=5, concat=False) over star
+        graph into learnable pooled_vec + mask-aware pathway_weight_vector softmax skip connection)
+      - Linear ItemMLP decoder (item_hidden -> out_dim)
+      - Pure MSE loss (matching PRESAGE.compute_loss)
     """
     def __init__(
         self,
@@ -164,38 +168,75 @@ class PRESAGENet(nn.Module):
         hidden_dim: int = 128,
         item_hidden: int = 512,
         temperature: float = 0.15,
-        dropout: float = 0.3,
+        gat_weight: float = 0.5,
+        gat_heads: int = 5,
     ):
         super().__init__()
         self.n_sources = len(source_dims)
+        self.item_hidden = item_hidden
         self.temperature = temperature
-        self.encoders = nn.ModuleList([
-            nn.Sequential(
-                nn.Dropout(dropout),
-                nn.Linear(d, hidden_dim),
-                nn.LayerNorm(hidden_dim),
-                nn.LeakyReLU(),
-                nn.Dropout(dropout),
-                nn.Linear(hidden_dim, item_hidden),
-                nn.LeakyReLU(),
+        self.gat_weight = gat_weight
+
+        encoders = []
+        for d in source_dims:
+            l1 = nn.Linear(d, hidden_dim)
+            l2 = nn.Linear(hidden_dim, item_hidden)
+            nn.init.xavier_uniform_(l1.weight)
+            nn.init.xavier_uniform_(l2.weight)
+            encoders.append(
+                nn.Sequential(
+                    l1,
+                    nn.BatchNorm1d(hidden_dim),
+                    nn.LeakyReLU(),
+                    l2,
+                )
             )
-            for d in source_dims
-        ])
-        # Global learnable source weight vector (exact LearnableWeightPool / GATPool prior in presage.py!)
-        self.pathway_weight_vector = nn.Parameter(torch.zeros(self.n_sources))
-        # Lightweight query-key attention residual (matches GATPool gat_weight)
-        self.attn_proj = nn.Linear(item_hidden, 1)
+        self.encoders = nn.ModuleList(encoders)
+
+        # Exact GATPool parameters from PRESAGE/src/presage.py lines 425-445
+        self.gatconv = GATConv(item_hidden, item_hidden, heads=gat_heads, concat=False)
+        self.activation = nn.LeakyReLU()
+        self.pathway_weight_vector = nn.Parameter(torch.randn(1, self.n_sources) * 1e-3)
+        self.pooled_vec = nn.Parameter(torch.randn(1, 1, item_hidden) * 1e-3)
         self.decoder = nn.Linear(item_hidden, out_dim)
+        nn.init.xavier_uniform_(self.decoder.weight)
+
+        # Base star edge_index: source nodes [0..S-1] -> pooled node S
+        base_src = torch.arange(self.n_sources, dtype=torch.long)
+        base_dst = torch.full((self.n_sources,), self.n_sources, dtype=torch.long)
+        self.register_buffer("base_edge_index", torch.stack([base_src, base_dst], dim=0))
 
     def forward(self, xs: List[torch.Tensor], masks: torch.Tensor) -> torch.Tensor:
-        hs = torch.stack([enc(x) for enc, x in zip(self.encoders, xs)], dim=1)  # (B, S, 512)
-        logits = (self.pathway_weight_vector[None, :] + 0.25 * self.attn_proj(hs).squeeze(-1)) / self.temperature
+        # xs: list of S tensors (B, d_s); masks: (B, S) bool
+        hs = torch.stack([enc(x) for enc, x in zip(self.encoders, xs)], dim=1)  # (B, S, D)
+        B, S, D = hs.shape
+        m_f = masks.to(hs.dtype).unsqueeze(-1)  # (B, S, 1)
+        hs_masked = hs * m_f
+
+        # Mask-aware learnable pathway skip connection (matching GATPool lines 450-465)
         all_zero = (~masks).all(dim=1, keepdim=True)
         eff_mask = masks | all_zero
-        logits = logits.masked_fill(~eff_mask, -1e9)
-        w = torch.softmax(logits, dim=-1).unsqueeze(-1)  # (B, S, 1)
-        pooled = (w * hs).sum(dim=1)  # (B, 512)
-        return self.decoder(pooled)
+        w_logits = (self.pathway_weight_vector.expand(B, S) / self.temperature).masked_fill(~eff_mask, -1e9)
+        p_weights = torch.softmax(w_logits, dim=-1).unsqueeze(-1)  # (B, S, 1)
+        tensor_skip = (hs_masked * p_weights).sum(dim=1)  # (B, D)
+
+        # Exact batched 5-head GATConv star pooling (mathematically identical to per-sample loop)
+        pooled_node = self.pooled_vec.expand(B, 1, D)
+        nodes = torch.cat([hs_masked, pooled_node], dim=1).reshape(B * (S + 1), D)
+        offsets = (torch.arange(B, device=hs.device, dtype=torch.long) * (S + 1)).view(B, 1, 1)
+        batched_edges = (self.base_edge_index.unsqueeze(0) + offsets).permute(1, 0, 2).reshape(2, B * S)
+        # Keep only edges from active (masked-in) sources (plus self-loop added inside GATConv)
+        active_edge_mask = masks.reshape(-1)
+        batched_edges = batched_edges[:, active_edge_mask]
+        gat_nodes = self.activation(self.gatconv(nodes, batched_edges)).reshape(B, S + 1, D)
+        gat_pooled = gat_nodes[:, S, :]
+
+        fused = self.gat_weight * gat_pooled + (1.0 - self.gat_weight) * tensor_skip
+        return self.decoder(fused)
+
+
+# Backward-compatible alias
+PRESAGENet = PRESAGEGATNet
 
 
 def train_and_predict_presage_nn(
@@ -209,20 +250,23 @@ def train_and_predict_presage_nn(
     batch_size: int = 32,
     lr: float = 1e-3,
     device: str = "cuda",
+    inner_tr: np.ndarray | None = None,
+    inner_va: np.ndarray | None = None,
 ) -> np.ndarray:
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    rng = np.random.default_rng(20261208 + seed)
-    perm = rng.permutation(len(tr_idx))
-    n_iv = max(16, int(0.15 * len(tr_idx)))
-    inner_va = tr_idx[perm[:n_iv]]
-    inner_tr = tr_idx[perm[n_iv:]]
+    if inner_tr is None or inner_va is None:
+        rng = np.random.default_rng(20261208 + seed)
+        perm = rng.permutation(len(tr_idx))
+        n_iv = max(16, int(0.15 * len(tr_idx)))
+        inner_va = tr_idx[perm[:n_iv]]
+        inner_tr = tr_idx[perm[n_iv:]]
 
     mu_tr = Y_all[inner_tr].mean(axis=0, keepdims=True)
     Y_res = (Y_all - mu_tr).astype(np.float32)
 
-    # L2-normalize each source per gene (keeps scales uniform across 40 sources) and SVD-128 wide ones on inner_tr
+    # L2-normalize each source per gene and SVD-128 wide ones strictly on inner_tr
     xs_t = []
     masks_np = []
     for M in sources:
@@ -239,7 +283,7 @@ def train_and_predict_presage_nn(
         xs_t.append(torch.tensor(M_red, dtype=torch.float32, device=device))
     masks_t = torch.tensor(np.stack(masks_np, axis=1), dtype=torch.bool, device=device)
 
-    model = PRESAGENet([x.shape[1] for x in xs_t], Y_all.shape[1]).to(device)
+    model = PRESAGEGATNet([x.shape[1] for x in xs_t], Y_all.shape[1]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=2e-2)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max_epochs, eta_min=1e-5)
 

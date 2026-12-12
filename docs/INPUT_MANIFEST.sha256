@@ -1,0 +1,48 @@
+# Exact SHA256 Input Manifest for CKG-Pert ISMB/ECCB 2027 Confirmatory Evaluation
+# Verified programmatically on 2026-12-12.
+# Paths are relative to $CKG_DATA_ROOT (or $CKG_EXTERNAL_DIR for external baseline repos).
+#
+# Ontologies & Curated Knowledge Snapshots:
+#   - GO-Plus 2025-10-10 OWL source: https://release.geneontology.org/2025-10-10/ontology/extensions/go-plus.owl
+#     (raw OWL sha256: 00d4185602963096700925541a3cec092e2f71f6cc2ddf51224abfadf35bfae3; classified with ROBOT+ELK to JSON)
+#   - GO-Plus 2023-11-15 OWL source: https://release.geneontology.org/2023-11-15/ontology/extensions/go-plus.owl
+#     (raw OWL sha256: 60492f979a44c7dbb9b509e2be96bd9099ce6f5492335c7050acb1d71b7cb203; classified with ROBOT+ELK to JSON)
+#   - Human GAF 2.2 snapshot generated 2026-03-04 against GO 2026-03-01 (date <= 20231231 filter applied for Nadig)
+#   - EBI Complex Portal 9606.tsv snapshot (2,229 curated human complexes; unfiltered for release date, 0 direct Replogle/Nadig PMID matches)
+4d91408f35c350e9e3c8b189cd9b5daab716717239195dbe8776ba95176076cd  go/go-plus-2025-10-10-elk.json
+252ce5e1e93943e0e3e964c8906b3056cf22dda04c544c5389bb913c3ef1a266  go/go-plus-2023-11-15-elk.json
+be01ab8a224aa372e5413dc1a393552e845001a9b0c76bd8beed6f3f02e14d51  complexes/goa_human.gaf.gz
+29d3aeec7ede35e8686de3cf73620b5871c3e68d7ca069385153a9b28e80012a  complexes/complexportal_9606.tsv
+#
+# Perturb-seq Pseudobulk Profiles & Split Definitions:
+#   - Replogle K562 & RPE1 essential pseudobulk.npz reconstructed from GEARS Harvard Dataverse perturb_processed.h5ad via scripts/prepare_pseudobulk.py
+#   - Nadig HepG2 & Jurkat pseudobulk.npz reconstructed from GEO GSE264667 (source_sha256: HepG2 e1ad7c3c..., Jurkat ffbe15f2...) via scripts/prepare_pseudobulk.py
+#   - Replogle K562 GWPS raw pseudobulk: Figshare record 20029387 (K562_gwps_raw_bulk_01.h5ad)
+4f6c6c36ea00ea6fa7df2c8dc21d5259959cb9711a8694b3b5b039dd31838fcc  gears_pert_data/replogle_k562_essential/pseudobulk.npz
+7edd49926293243bd417ecdf0d61874a9bfde3c72800e04413bb560806bc6d37  gears_pert_data/replogle_rpe1_essential/pseudobulk.npz
+72f71ea3103f08948897ed9f409dcfe104d16019a1a16bde57e035c3f4f2ede2  gears_pert_data/splits/replogle_k562_essential_seed1.json
+aa0ab2e856361a6e970ace98ed1c6be2a654cbf5f4a493f16abffac99ed81077  gears_pert_data/splits/replogle_k562_essential_seed2.json
+cd62c98af67112469e9a0a75c303e78ccc7073e1e4361ad19b064ea393c3d4c6  gears_pert_data/splits/replogle_rpe1_essential_seed1.json
+8c1bb88937830b58c45f4dc00901ce981cdbfdb93cdb87ac52cc0f04c26bc1ba  gears_pert_data/splits/replogle_rpe1_essential_seed2.json
+f4b93565a840cd73fdf4908e3054f6d0793b2db173fe023e43e3b3efcf7e2ae1  nadig/hepg2/pseudobulk.npz
+5d144f7b18eab4c60cdab5864b37c6bf19ac61fead2e8dcd9ecfca9e5bf9f168  nadig/hepg2/contract.json
+e4022a173afb940aaf2a52b260887ae4a41f156be4670fa5295bc83cd744bab5  nadig/jurkat/pseudobulk.npz
+64a904d1bb0734ea05b4c23e514f0eee999a751df36dd2e6ec8d392d8c612be5  nadig/jurkat/contract.json
+7cec96b3b76169abbf6b6ab9d10bf00d71d942d89e63292351f745e130b154db  perturbseq/K562_gwps_raw_bulk_01.h5ad
+#
+# External Published Baseline Graphs (under $CKG_EXTERNAL_DIR/TxPert/):
+55d312f8d6186078eb00a7caf108ef731cd27aa08a5b48de59cd0333f0206404  TxPert/data/graphs/string/v11.5.parquet
+ad469c852ba9b8b5489749c7987467687aa566598fc0706fd7232aa27edce27b  TxPert/data/graphs/go/go_top_50.csv
+#
+# Pinned Upstream Repository Commits (under $CKG_EXTERNAL_DIR/repos/):
+#   - Genentech/PRESAGE:        2c7b231c60cf110c4aab0acf8ecd2c2b3268fffb (Zenodo embeddings record 15587986)
+#   - BaiDing1234/PertAdapt:    63882d609e4dc4fb81c9663356857facc1204f7b (HF weights genbio-ai/GB.Cell-3M)
+#   - valence-labs/TxPert:      08d82eea86746b044cf7531f4ec8c5f60e1cb73f
+#   - mlbio-epfl/systema:       aaf5b5353993b48b78543f2f93b3e18ca65df515
+#
+# Prospective Single-Shot Holdout Dataset (arcinstitute/PIE_x_atlas_orion, Huang et al., 2025):
+#   - Expected array SHA256 digests from preprocessed/meta.json (verified at runtime by scripts/run_orion_prospective.py):
+#       delta_p.npy:    9cee676286d51c08e345de3b8e9680786a6095853bbea37c97ae3c6fa174a5fa
+#       ctrl_means.npy: 08aa13a9cbbd2012936123914c948b662c263d5a7844fe4c41d0c8d3f37c77b3
+#       ctx_ids.npy:    90ad5397492619cac657be7a916de3c95c0b51628c3e5d91cbbd281280a2f88a
+#       pert_ids.npy:   c6b28cf5551da18d25f83225c55037c08d586a2856aacf37b5a68c50a8246ee6

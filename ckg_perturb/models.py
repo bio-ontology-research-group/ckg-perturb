@@ -7,7 +7,7 @@ inside leave-one-out CV).
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
 from .metrics import pearson_rows
@@ -60,7 +60,7 @@ def residual_agreement_weights(
     power: float = 1.0,
     use_odds: bool = False,
 ) -> np.ndarray:
-    """Proposition 1 (Version Invariance): compute per-feature residual agreement weights.
+    """Empirical residual-agreement weighting: compute per-feature off-diagonal residual coherence.
 
     For each feature column j with signed memberships s = X_train[:, j] (supports both
     unsigned {0, +1} and signed {-1, 0, +1} features!):
@@ -422,35 +422,31 @@ def optimize_mkl_mse(
     grid: Tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0),
     passes: int = 2,
 ) -> Tuple[Dict[str, float], float]:
-    """Frozen CKG-Pert v1.0 MKL solver (CONFIRMATORY_CONTRACT.json v1.0.0):
-    Scale-normalized coordinate search over block weights minimizing inner-CV MSE in
-    SVD-64 subspace, followed by exact full-1000-gene MSE selection of KRR alpha.
-    """
-    mu_y = Y_train.mean(axis=0, keepdims=True)
-    Yc = Y_train - mu_y
-    _, S, Vt = np.linalg.svd(Yc, full_matrices=False)
-    k = min(64, len(S))
-    Z_train = Yc @ Vt[:k].T
+    """Scale-normalized MKL coordinate search minimizing exact full-output inner-CV MSE.
 
+    Optimizes non-negative block weights and ridge parameter ``alpha`` directly on
+    the full target readout matrix ``Y_train`` inside each inner validation fold,
+    avoiding low-rank projection approximations and outer-training SVD fitting.
+    """
     def eval_w_mse(wdict: Dict[str, float]) -> Tuple[float, float]:
         if sum(v for v in wdict.values() if v > 0) <= 0:
             return -1e18, 1.0
-        preds_a = {a: np.zeros_like(Z_train) for a in alphas_search}
+        preds_a = {a: np.zeros_like(Y_train) for a in alphas_search}
         for (itr, iva), fk in zip(inner_splits, fold_Ks):
             K_tr, K_va = combine_inner_fold(fk, wdict, cos_norm)
             n_tr = len(itr)
             K_tr_s = K_tr + 1e4
             K_va_s = K_va + 1e4
-            Z_itr = Z_train[itr]
+            Y_itr = Y_train[itr]
             diag = np.arange(n_tr)
             for a in alphas_search:
                 Ka = K_tr_s.copy()
                 Ka[diag, diag] += a
                 c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
-                preds_a[a][iva] = K_va_s @ cho_solve((c, low), Z_itr, check_finite=False)
+                preds_a[a][iva] = K_va_s @ cho_solve((c, low), Y_itr, check_finite=False)
         best_sc, best_a = -1e18, 1.0
         for a in alphas_search:
-            sc = -float(np.mean((preds_a[a] - Z_train) ** 2))
+            sc = -float(np.mean((preds_a[a] - Y_train) ** 2))
             if sc > best_sc:
                 best_sc, best_a = sc, float(a)
         return best_sc, best_a
@@ -472,7 +468,7 @@ def optimize_mkl_mse(
                 if sum(cand.values()) <= 0:
                     continue
                 sc, _ = eval_w_mse(cand)
-                if sc > best_sc + 1e-6:
+                if sc > best_sc + 1e-7:
                     best_sc, best_v = sc, v
                     improved = True
             weights[b] = best_v
@@ -494,3 +490,268 @@ def optimize_mkl_mse(
             preds_full[a][iva] = K_va_s @ cho_solve((c, low), Y_itr, check_finite=False)
     best_a = min(alphas_full, key=lambda a: float(np.mean((preds_full[a] - Y_train) ** 2)))
     return weights, float(best_a)
+
+
+def ahlmann_eltze_lpm_fit_predict(
+    D_train_full: np.ndarray,
+    Y_train_top: np.ndarray,
+    train_genes: List[str],
+    eval_genes: List[str],
+    readout_genes: List[str],
+    top_idx: np.ndarray,
+    inner_splits: List[Tuple[np.ndarray, np.ndarray]],
+    pca_dim: int = 10,
+    ridge_grid: Tuple[float, ...] = (0.01, 0.1, 1.0, 10.0, 100.0),
+) -> Tuple[np.ndarray, Tuple[float, float]]:
+    """Exact two-sided linear perturbation model (Ahlmann-Eltze et al., Nature Methods 2025).
+
+    Faithfully implements ``solve_y_axb`` from ``run_linear_pretrained_model.R``:
+      Y_centered (G x P_tr) ≈ G_emb (G x d) @ K (d x d) @ P_emb (d x P_tr)
+    where ``G_emb`` (gene embeddings) and ``P_emb`` (perturbation embeddings) are
+    PCA loadings of the training expression matrix ``D_train_full`` (genes x perturbations),
+    and ``ridge_A, ridge_B`` are selected strictly by inner cross-validation MSE.
+    For test genes absent from ``readout_genes``, perturbation embedding is zero
+    (reverting to the training mean profile, matching the published R script).
+    """
+    g2i = {g: i for i, g in enumerate(readout_genes)}
+    n_tr = len(train_genes)
+    n_ev = len(eval_genes)
+    n_out = len(top_idx)
+
+    def _fit_pca_emb(D_sub: np.ndarray, d: int) -> np.ndarray:
+        # D_sub: (n_pert, n_genes_full) -> transpose to (n_genes_full, n_pert)
+        X = D_sub.T
+        Xc = X - X.mean(axis=0, keepdims=True)
+        # Economy SVD: left singular vectors * singular values = prcomp()$x
+        U, S, _ = np.linalg.svd(Xc, full_matrices=False)
+        k = min(d, len(S))
+        return U[:, :k] * S[:k]
+
+    def _solve_predict(
+        emb_full: np.ndarray,
+        Y_tr_sub: np.ndarray,
+        tr_g: List[str],
+        ev_g: List[str],
+        r_a: float,
+        r_b: float,
+    ) -> np.ndarray:
+        # Y in R script has shape (n_readout_top, n_tr)
+        Y = Y_tr_sub.T
+        center = Y.mean(axis=1, keepdims=True)
+        Yc = Y - center
+        A = emb_full[top_idx]  # (n_out, k)
+        k = A.shape[1]
+        B_tr = np.zeros((k, len(tr_g)), dtype=np.float64)
+        for j, g in enumerate(tr_g):
+            idx = g2i.get(g)
+            if idx is not None:
+                B_tr[:, j] = emb_full[idx]
+        B_ev = np.zeros((k, len(ev_g)), dtype=np.float64)
+        for j, g in enumerate(ev_g):
+            idx = g2i.get(g)
+            if idx is not None:
+                B_ev[:, j] = emb_full[idx]
+        AtA = A.T @ A + r_a * np.eye(k)
+        BBt = B_tr @ B_tr.T + r_b * np.eye(k)
+        K = np.linalg.solve(AtA, A.T @ Yc @ B_tr.T)
+        K = np.linalg.solve(BBt.T, K.T).T
+        pred_T = center + A @ K @ B_ev
+        return pred_T.T
+
+    # Inner-CV selection of (ridge_A, ridge_B) refitting PCA strictly inside each inner fold
+    fold_embs = [_fit_pca_emb(D_train_full[itr], pca_dim) for itr, _ in inner_splits]
+    best_mse = 1e30
+    best_pair = (0.1, 0.1)
+    for r_a in ridge_grid:
+        for r_b in ridge_grid:
+            oof = np.zeros_like(Y_train_top)
+            for (itr, iva), emb_f in zip(inner_splits, fold_embs):
+                oof[iva] = _solve_predict(
+                    emb_f,
+                    Y_train_top[itr],
+                    [train_genes[i] for i in itr],
+                    [train_genes[i] for i in iva],
+                    r_a,
+                    r_b,
+                )
+            mse = float(np.mean((oof - Y_train_top) ** 2))
+            if mse < best_mse:
+                best_mse = mse
+                best_pair = (float(r_a), float(r_b))
+
+    emb_all = _fit_pca_emb(D_train_full, pca_dim)
+    pred_ev = _solve_predict(emb_all, Y_train_top, train_genes, eval_genes, best_pair[0], best_pair[1])
+    return pred_ev, best_pair
+
+
+def make_random_feature_partition(
+    genes: List[str],
+    flat_concat: Dict[str, Dict[str, float]],
+    n_groups: int = 7,
+    seed: int = 20261208,
+) -> Dict[str, Dict[str, Dict[str, float]]]:
+    """Membership-preserving random partition of concatenated features into ``n_groups`` blocks.
+
+    Keeps every gene-to-feature membership and numerical value identical to the
+    7 semantic CKG blocks while destroying semantic block assignments.
+    """
+    all_keys = sorted({k for g in genes for k in flat_concat.get(g, ())})
+    rng = np.random.default_rng(seed)
+    perm = rng.permutation(len(all_keys))
+    key_to_grp = {all_keys[idx]: int(pos % n_groups) for pos, idx in enumerate(perm)}
+    out: Dict[str, Dict[str, Dict[str, float]]] = {
+        f"rand_grp_{b}": {g: {} for g in genes} for b in range(n_groups)
+    }
+    for g in genes:
+        for fk, fv in flat_concat.get(g, {}).items():
+            out[f"rand_grp_{key_to_grp[fk]}"][g][fk] = fv
+    return out
+
+
+def make_component_grouped_inner_splits(
+    train_genes: List[str],
+    gene_complexes: Dict[str, set],
+    complex_members: Dict[str, set],
+    n_splits: int = 3,
+    seed: int = 20261208,
+) -> Tuple[List[Tuple[np.ndarray, np.ndarray]], Dict[str, str]]:
+    """Build component-grouped inner CV splits mirroring Complex-Held-Out OOD deployment.
+
+    Partitions training genes so Complex Portal connected components are kept atomic
+    within a single inner fold (zero cross-fold complex-mate leakage during MKL/alpha tuning).
+    Returns ``(inner_splits, gene_to_component_id)``.
+    """
+    tr_set = set(train_genes)
+    # Build connected components over all complex-linked genes
+    parent: Dict[str, str] = {g: g for g in tr_set}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for g in tr_set:
+        for cpx in gene_complexes.get(g, ()):
+            mates = complex_members.get(cpx, ()) & tr_set
+            for m in mates:
+                union(g, m)
+
+    comps: Dict[str, List[int]] = {}
+    for idx, g in enumerate(train_genes):
+        r = find(g)
+        comps.setdefault(r, []).append(idx)
+
+    # Greedy balanced bin assignment (largest components first with deterministic tie-break)
+    rng = np.random.default_rng(seed)
+    comp_items = list(comps.items())
+    rng.shuffle(comp_items)
+    comp_items.sort(key=lambda kv: -len(kv[1]))
+
+    bins: List[List[int]] = [[] for _ in range(n_splits)]
+    for _cid, idxs in comp_items:
+        target_bin = min(range(n_splits), key=lambda b: len(bins[b]))
+        bins[target_bin].extend(idxs)
+
+    all_idx = np.arange(len(train_genes))
+    splits: List[Tuple[np.ndarray, np.ndarray]] = []
+    for b in range(n_splits):
+        iva = np.sort(np.array(bins[b], dtype=int))
+        itr = np.setdiff1d(all_idx, iva)
+        splits.append((itr, iva))
+
+    gene_to_comp = {g: f"COMP:{find(g)}" for g in tr_set}
+    return splits, gene_to_comp
+
+
+def compute_complex_component_ids(
+    genes: List[str],
+    gene_complexes: Dict[str, Set[str]],
+    complex_members: Dict[str, Set[str]],
+) -> List[str]:
+    """Assign each gene to its Complex Portal connected component across the full complex graph.
+
+    Genes sharing any Complex Portal complex (directly or transitively) receive the
+    same component identifier; genes absent from Complex Portal remain singleton clusters.
+    """
+    all_nodes: Set[str] = set(genes)
+    for g in genes:
+        for cpx in gene_complexes.get(g, ()):
+            all_nodes.update(complex_members.get(cpx, ()))
+    parent: Dict[str, str] = {x: x for x in all_nodes}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            if ra < rb:
+                parent[rb] = ra
+            else:
+                parent[ra] = rb
+
+    seen_cpx: Set[str] = set()
+    for g in genes:
+        for cpx in gene_complexes.get(g, ()):
+            if cpx in seen_cpx:
+                continue
+            seen_cpx.add(cpx)
+            members = sorted(complex_members.get(cpx, ()))
+            if len(members) >= 2:
+                root = members[0]
+                for m in members[1:]:
+                    union(root, m)
+
+    return [f"COMP:{find(g)}" for g in genes]
+
+
+def svd_embedding_cosine_kernel(
+    X_all: np.ndarray,
+    train_idx: np.ndarray,
+    n_components: int = 128,
+) -> np.ndarray:
+    """Dense ontology-embedding cosine kernel via train-only IDF + truncated SVD (LSA).
+
+    Fits IDF weights and right singular vectors strictly on ``X_all[train_idx]``,
+    projects all genes into the dense low-rank subspace, and returns the L2-normalized
+    cosine kernel.
+    """
+    n_all, n_feat = X_all.shape
+    if n_feat == 0:
+        return np.zeros((n_all, n_all), dtype=np.float64)
+    X_tr = X_all[train_idx]
+    n_tr = X_tr.shape[0]
+    df = (X_tr != 0).sum(axis=0).astype(np.float64)
+    idf = np.log((n_tr + 1.0) / (df + 1.0)) + 1.0
+    Xw_tr = X_tr * idf[None, :]
+    Xw_all = X_all * idf[None, :]
+    k = min(int(n_components), n_tr - 1, n_feat)
+    if k <= 0:
+        return np.zeros((n_all, n_all), dtype=np.float64)
+    # Exact truncated SVD via smaller Gram matrix (50x faster when n_feat >> n_tr)
+    if n_tr <= n_feat:
+        G_tr = Xw_tr @ Xw_tr.T
+        eigvals, eigvecs = np.linalg.eigh(G_tr)
+        order = np.argsort(eigvals)[::-1][:k]
+        lam = np.maximum(eigvals[order], 0.0)
+        keep = lam > 1e-12
+        if not np.any(keep):
+            return np.zeros((n_all, n_all), dtype=np.float64)
+        U_k = eigvecs[:, order[keep]]
+        inv_s = 1.0 / np.sqrt(lam[keep])
+        Z = (Xw_all @ Xw_tr.T) @ (U_k * inv_s[None, :])
+    else:
+        _, _, Vt = np.linalg.svd(Xw_tr, full_matrices=False)
+        Z = Xw_all @ Vt[:k].T
+    norms = np.linalg.norm(Z, axis=1, keepdims=True)
+    Zn = np.where(norms > 1e-12, Z / np.maximum(norms, 1e-12), 0.0)
+    return (Zn @ Zn.T).astype(np.float64)
