@@ -522,6 +522,17 @@ def test_flat_non_cpx_svd_kernel_and_component_ids(tmp_path):
     assert comps[0] == comps[1]
     assert comps[3] != comps[0]
 
+    # Full-graph component clustering must bridge paths through unmeasured genes (A-X, X-Y, Y-B)
+    bridge_cpx = {
+        "CPX-1": {"A", "X"},
+        "CPX-2": {"X", "Y"},
+        "CPX-3": {"Y", "B"},
+    }
+    bridge_g2c = {"A": {"CPX-1"}, "X": {"CPX-1", "CPX-2"}, "Y": {"CPX-2", "CPX-3"}, "B": {"CPX-3"}}
+    eval_comps = compute_complex_component_ids(["A", "B", "Z"], bridge_g2c, bridge_cpx)
+    assert eval_comps[0] == eval_comps[1], "Full-graph complex path A-X-Y-B must merge A and B"
+    assert eval_comps[2] != eval_comps[0]
+
     # Dense SVD/LSA cosine kernel must match direct truncated SVD exactly
     rng = np.random.default_rng(7)
     X = rng.integers(0, 2, size=(16, 40)).astype(np.float64)

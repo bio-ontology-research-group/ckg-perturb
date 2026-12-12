@@ -676,13 +676,14 @@ def compute_complex_component_ids(
 ) -> List[str]:
     """Assign each gene to its Complex Portal connected component across the full complex graph.
 
-    Genes sharing any Complex Portal complex (directly or transitively) receive the
-    same component identifier; genes absent from Complex Portal remain singleton clusters.
+    Builds connected components once over all retained Complex Portal memberships
+    (including transitive paths through unmeasured intermediate genes), then restricts
+    the resulting component identifiers to ``genes``. Genes absent from Complex Portal
+    remain singleton clusters.
     """
     all_nodes: Set[str] = set(genes)
-    for g in genes:
-        for cpx in gene_complexes.get(g, ()):
-            all_nodes.update(complex_members.get(cpx, ()))
+    for members in complex_members.values():
+        all_nodes.update(members)
     parent: Dict[str, str] = {x: x for x in all_nodes}
 
     def find(x: str) -> str:
@@ -699,17 +700,12 @@ def compute_complex_component_ids(
             else:
                 parent[ra] = rb
 
-    seen_cpx: Set[str] = set()
-    for g in genes:
-        for cpx in gene_complexes.get(g, ()):
-            if cpx in seen_cpx:
-                continue
-            seen_cpx.add(cpx)
-            members = sorted(complex_members.get(cpx, ()))
-            if len(members) >= 2:
-                root = members[0]
-                for m in members[1:]:
-                    union(root, m)
+    for members in complex_members.values():
+        ms = sorted(members)
+        if len(ms) >= 2:
+            root = ms[0]
+            for m in ms[1:]:
+                union(root, m)
 
     return [f"COMP:{find(g)}" for g in genes]
 

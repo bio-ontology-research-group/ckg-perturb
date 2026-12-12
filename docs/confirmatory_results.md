@@ -1,6 +1,6 @@
-# Benchmark Results, Scoring History, and Boundary Conditions (v1.2.0)
+# Benchmark Results, Scoring History, and Boundary Conditions (v1.2.1)
 
-All paired confidence intervals and two-sided sign-flip permutation $p$-values use **Complex Portal connected-component cluster resampling** across every screen. Full machine-readable outputs are saved in [`results/confirmatory/master_confirmatory_stats.json`](../results/confirmatory/master_confirmatory_stats.json), [`results/confirmatory/orion_prospective_hek293t.json`](../results/confirmatory/orion_prospective_hek293t.json), and [`results/confirmatory/MASTER_CONFIRMATORY_REPORT.md`](../results/confirmatory/MASTER_CONFIRMATORY_REPORT.md).
+All paired confidence intervals and two-sided sign-flip permutation $p$-values use **full-graph Complex Portal connected-component cluster resampling** (built over all retained Complex Portal memberships, including paths through unmeasured genes) across every screen, with disjoint exhaustive complex-partner strata (`>=2` vs `<2` Complex Portal training partners). Full machine-readable outputs are saved in [`results/confirmatory/master_confirmatory_stats.json`](../results/confirmatory/master_confirmatory_stats.json), [`results/confirmatory/orion_prospective_hek293t.json`](../results/confirmatory/orion_prospective_hek293t.json), [`results/confirmatory/ckg_fusion_controls_*.json`](../results/confirmatory/), and [`results/confirmatory/MASTER_CONFIRMATORY_REPORT.md`](../results/confirmatory/MASTER_CONFIRMATORY_REPORT.md).
 
 ---
 
@@ -30,7 +30,11 @@ All paired confidence intervals and two-sided sign-flip permutation $p$-values u
 | `CKG-Pert` vs `GO-Plus SVD-128 (+shift)` | `+0.042` to `+0.100` (all $p_{\mathrm{Holm}}=0.0006$) | `-0.007` overall; `+0.035` on $\ge 2$ complex mates |
 | `CKG-Pert` vs `PRESAGE KRR K35 (+shift)` | `+0.025` to `+0.077` (4/5 $p_{\mathrm{Holm}}\le 0.047$; HepG2 $p=0.053$) | `-0.015` overall; `+0.046` on $\ge 2$ complex mates |
 | `CKG-Pert` vs `PRESAGE KRR F40 (+shift)` (all) | `-0.001` to `+0.036` (all NS under component clustering) | `-0.015` ($p_{\mathrm{Holm}}=0.16$) |
-| `CKG-Pert` vs `PRESAGE KRR F40` ($\ge 2$ complex mates) | `+0.035` to `+0.079` (4/5 $p_{\mathrm{Holm}}\le 0.031$) | `+0.055` (`0.112` vs `0.057`, $n=62$) |
-| `CKG-Pert` vs `PRESAGE KRR F40` ($< 2$ complex mates) | `-0.010` to `-0.034` (GWPS $p_{\mathrm{Holm}}=0.022$) | `-0.016` (`0.024` vs `0.040`, $n=4{,}235$) |
-| `PRESAGE KRR F40 + CKG` vs `F40 (+shift)` | `+0.012` to `+0.076` (4/5 $p_{\mathrm{Holm}}=0.0006$; GWPS `+0.012`) | **`+0.010`** `[+0.004,+0.016]` ($p_{\mathrm{Holm}}=0.0014$) |
+| `CKG-Pert` vs `PRESAGE KRR F40` ($\ge 2$ complex mates, disjoint) | `+0.045` to `+0.082` (4/5 $p_{\mathrm{Holm}}\le 0.002$; HepG2 $p=0.11$) | `+0.055` `[-0.046,+0.162]` ($p=0.31$, $n=62$, uncertain) |
+| `CKG-Pert` vs `PRESAGE KRR F40` ($< 2$ complex mates, disjoint) | `-0.010` to `-0.034` (GWPS $p_{\mathrm{Holm}}=0.023$) | `-0.016` (`0.024` vs `0.040`, $n=4{,}235$) |
+| `PRESAGE KRR F40 + CKG` vs `F40 (+shift)` | `+0.012` to `+0.076` (4/5 $p_{\mathrm{Holm}}<0.001$; GWPS $p=0.060$) | **`+0.010`** `[+0.004,+0.016]` (registered secondary P8b, $p=0.001$) |
+| `F40 + 5-blk CKG` vs `F40 + 2-blk Complex \| flat GO` | `-0.003` to `+0.000` on 4 screens; `+0.018` on RPE1 ($p<0.001$) | `+0.002` ($p=0.18$, exploratory post-hoc) |
+| `F40 + 5-blk CKG` vs `F40 + Complex only` | `-0.008` to `+0.004` on 4 screens; `+0.021` on RPE1 ($p=0.010$) | `+0.006` ($p=0.054$, exploratory post-hoc) |
+| `F40 + 5-blk CKG` vs `F40 + Flat concat` | `-0.014` GWPS, `-0.003` K562, `+0.010` to `+0.018` RPE1/HepG2/Jurkat | `+0.004` ($p=0.070$, exploratory post-hoc) |
+| Residual-agreement feature pruning fraction ($a_j \le 0$) | `14.3%`–`23.1%` across active screens | `57.1%` on unfiltered Orion HEK293T |
 | `Pre-June-2022 GAF` vs `2025 GAF` (Replogle) | K562 `-0.014` ($p=0.20$), RPE1 `-0.008` ($p=0.41$) | N/A (already uses pre-2024 GO-Plus and GAF) |

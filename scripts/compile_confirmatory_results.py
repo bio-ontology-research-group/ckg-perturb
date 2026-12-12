@@ -59,14 +59,39 @@ DS_SHORT = {
 
 
 def load_complex_graph() -> Tuple[Dict[str, set], Dict[str, set]]:
-    """Parse Complex Portal TSV once for consistent component clustering across all screens."""
-    gene_complexes: Dict[str, set] = {}
-    complex_members: Dict[str, set] = {}
-    cpx_path = PATHS.complex_portal
-    if not cpx_path.exists():
-        return gene_complexes, complex_members
-    ckg = OntologyCKG.load(PATHS.go_plus_2025, PATHS.gaf, cpx_path, include_ldefs=False)
-    return ckg.gene_complexes, ckg.complex_members
+    """Load Complex Portal memberships for full-graph connected-component clustering.
+
+    Uses the full Complex Portal TSV via OntologyCKG when raw inputs are present (and
+    writes a compact clean-clone manifest `manifests/complex_portal_components.json`);
+    falls back to that bundled manifest on a clean clone without raw ontology files.
+    """
+    manifest_p = PKG_DIR / "manifests" / "complex_portal_components.json"
+    if PATHS.complex_portal.exists() and PATHS.go_plus_2025.exists() and PATHS.gaf.exists():
+        ckg = OntologyCKG.load(PATHS.go_plus_2025, PATHS.gaf, PATHS.complex_portal, include_ldefs=False)
+        manifest_p.parent.mkdir(parents=True, exist_ok=True)
+        manifest_p.write_text(
+            json.dumps(
+                {
+                    "source": "complexportal_9606.tsv",
+                    "n_complexes": len(ckg.complex_members),
+                    "complex_members": {k: sorted(v) for k, v in sorted(ckg.complex_members.items())},
+                },
+                indent=None,
+                separators=(",", ":"),
+            )
+        )
+        return ckg.gene_complexes, ckg.complex_members
+    if manifest_p.exists():
+        raw = json.loads(manifest_p.read_text())
+        cpx_mem = {k: set(v) for k, v in raw["complex_members"].items()}
+        gene_cpx: Dict[str, set] = {}
+        for cid, mems in cpx_mem.items():
+            for g in mems:
+                gene_cpx.setdefault(g, set()).add(cid)
+        return gene_cpx, cpx_mem
+    raise FileNotFoundError(
+        f"Missing both Complex Portal inputs ({PATHS.complex_portal}) and clean-clone manifest ({manifest_p})."
+    )
 
 
 def load_all_models_for_dataset(ds: str, gene_cpx: Dict[str, set], cpx_mem: Dict[str, set]):
@@ -79,8 +104,10 @@ def load_all_models_for_dataset(ds: str, gene_cpx: Dict[str, set], cpx_mem: Dict
         fold_ids = z["fold_ids"]
         no_cpx = z["no_cpx_mask"].astype(bool)
         has_cpx = ~no_cpx
+        assert not np.any(has_cpx & no_cpx) and np.all(has_cpx | no_cpx), "Stratum overlap/gap in Orion"
         untouched = np.ones(len(genes), dtype=bool)
-        clusters = [str(c) for c in z["component_ids"].tolist()]
+        # Full-graph Complex Portal connected components (R3.3)
+        clusters = compute_complex_component_ids(genes, gene_cpx, cpx_mem)
         models: Dict[str, Dict[str, np.ndarray]] = {}
         for k in z.files:
             if "__" not in k:
@@ -88,6 +115,23 @@ def load_all_models_for_dataset(ds: str, gene_cpx: Dict[str, set], cpx_mem: Dict
             vname, mk = k.rsplit("__", 1)
             if mk in METRIC_KEYS:
                 models.setdefault(vname, {})[mk] = z[k].astype(np.float64)
+        # Ingest exploratory post-hoc fusion controls if present (without modifying registered Orion file)
+        fus_p = CONF_DIR / "ckg_fusion_controls_orion_hek293t_per_pert.npz"
+        meta_out: Dict[str, dict] = {"orion": json.loads(jp.read_text())} if jp.exists() else {}
+        if fus_p.exists():
+            fz = np.load(fus_p, allow_pickle=True)
+            fg = [str(g) for g in fz["genes"].tolist()]
+            assert fg == genes, f"Gene mismatch in {fus_p.name}"
+            assert np.array_equal(fz["fold_ids"], fold_ids), f"Fold mismatch in {fus_p.name}"
+            for k in fz.files:
+                if "__" not in k:
+                    continue
+                vname, mk = k.rsplit("__", 1)
+                if mk in METRIC_KEYS:
+                    models.setdefault(vname, {})[mk] = fz[k].astype(np.float64)
+            fjp = CONF_DIR / "ckg_fusion_controls_orion_hek293t.json"
+            if fjp.exists():
+                meta_out["fusion"] = json.loads(fjp.read_text())
         # Alias mkl_go_edge_only_vi -> mkl_go_obo_true_vi for uniform contrast table indexing
         if "mkl_go_edge_only_vi" in models and "mkl_go_obo_true_vi" not in models:
             models["mkl_go_obo_true_vi"] = models["mkl_go_edge_only_vi"]
@@ -102,7 +146,7 @@ def load_all_models_for_dataset(ds: str, gene_cpx: Dict[str, set], cpx_mem: Dict
             "untouched": untouched,
             "models": models,
             "seed_models": {},
-            "meta": {"orion": json.loads(jp.read_text())} if jp.exists() else {},
+            "meta": meta_out,
         }
 
     ckg_npz = np.load(CONF_DIR / f"ckg_confirmatory_{ds}_per_pert.npz", allow_pickle=True)
@@ -110,18 +154,16 @@ def load_all_models_for_dataset(ds: str, gene_cpx: Dict[str, set], cpx_mem: Dict
     genes = [str(g) for g in ckg_npz["genes"].tolist()]
     fold_ids = ckg_npz["fold_ids"]
     no_cpx = ckg_npz["no_cpx_mask"].astype(bool)
-    has_cpx = ckg_npz["has_cpx_mask"].astype(bool) if "has_cpx_mask" in ckg_npz.files else (~no_cpx)
+    # R3.1 fix: positive stratum MUST be exact disjoint complement (>=2 Complex Portal training partners)
+    has_cpx = ~no_cpx
+    assert not np.any(has_cpx & no_cpx), f"Overlap between has_cpx and no_cpx in {ds}"
+    assert np.all(has_cpx | no_cpx), f"Incomplete stratum coverage in {ds}"
     untouched = ckg_npz["untouched_mask"].astype(bool) if "untouched_mask" in ckg_npz.files else (fold_ids == 0)
 
-    # Complex Portal connected-component clusters across ALL screens (R2.12)
+    # R3.3 fix: full-graph Complex Portal connected-component clusters across ALL screens
+    clusters = compute_complex_component_ids(genes, gene_cpx, cpx_mem)
     supp_p = CONF_DIR / f"ckg_supp_controls_{ds}_per_pert.npz"
-    if ds == "replogle_k562_gwps_cpx_ood" and "component_ids" in ckg_npz.files:
-        clusters = [str(c) for c in ckg_npz["component_ids"].tolist()]
-    elif supp_p.exists():
-        sz = np.load(supp_p, allow_pickle=True)
-        clusters = [str(c) for c in sz["component_ids"].tolist()] if "component_ids" in sz.files else compute_complex_component_ids(genes, gene_cpx, cpx_mem)
-    else:
-        clusters = compute_complex_component_ids(genes, gene_cpx, cpx_mem)
+    fus_p = CONF_DIR / f"ckg_fusion_controls_{ds}_per_pert.npz"
 
     models: Dict[str, Dict[str, np.ndarray]] = {}
     seed_models: Dict[str, Dict[int, Dict[str, np.ndarray]]] = {}
@@ -158,6 +200,11 @@ def load_all_models_for_dataset(ds: str, gene_cpx: Dict[str, set], cpx_mem: Dict
         sjp = CONF_DIR / f"ckg_supp_controls_{ds}.json"
         if sjp.exists():
             meta["supp"] = json.loads(sjp.read_text())
+    if fus_p.exists():
+        ingest_npz(fus_p, gene_key="genes", check_nocpx=True)
+        fjp = CONF_DIR / f"ckg_fusion_controls_{ds}.json"
+        if fjp.exists():
+            meta["fusion"] = json.loads(fjp.read_text())
 
     for fname, tag in [
         (f"gears_scgpt_confirmatory_{ds}_per_pert.npz", "gears_scgpt"),
@@ -246,15 +293,23 @@ def fmt_p(p: float) -> str:
 def main():
     gene_cpx, cpx_mem = load_complex_graph()
     all_loaded = {}
+    missing_req = []
     for ds in ALL_DATASETS:
         if ds == "orion_hek293t":
             p = CONF_DIR / "orion_prospective_hek293t_per_pert.npz"
         else:
             p = CONF_DIR / f"ckg_confirmatory_{ds}_per_pert.npz"
         if not p.exists():
-            print(f"[SKIP] Missing {p}")
+            missing_req.append(str(p))
             continue
         all_loaded[ds] = load_all_models_for_dataset(ds, gene_cpx, cpx_mem)
+    if missing_req:
+        raise FileNotFoundError(
+            "Missing required per-perturbation metric archive(s): "
+            + ", ".join(missing_req)
+            + ". Download per_pert_metrics_v1.2.1.tar.gz from GitHub Release v1.2.1 into results/confirmatory/ "
+            + "(see REPRODUCE.md)."
+        )
 
     # 1. Summary matrix across every dataset, slice, and model
     summary_by_ds: Dict[str, Dict[str, dict]] = {}
@@ -341,7 +396,9 @@ def main():
         ("H3a_CKG_vs_LPM_exact_rsys", "ckg_pert", "lpm_selftrained_exact", "r_sys", "all", MAIN_DATASETS, True),
         ("H3a_CKG_vs_LPM_exact_DO_rsys", "ckg_pert", "lpm_selftrained_exact_selfDO", "r_sys", "all", MAIN_DATASETS, False),
         ("H3b_CKG_vs_GEARS_rsys", "ckg_pert", "gears", "r_sys", "all", ["replogle_k562_essential", "replogle_rpe1_essential"], True),
+        ("H3b_CKG_vs_GEARS_DO_rsys", "ckg_pert", "gears_selfDO", "r_sys", "all", ["replogle_k562_essential", "replogle_rpe1_essential"], False),
         ("H3c_CKG_vs_scGPT_rsys", "ckg_pert", "scgpt", "r_sys", "all", ["replogle_k562_essential", "replogle_rpe1_essential"], True),
+        ("H3c_CKG_vs_scGPT_DO_rsys", "ckg_pert", "scgpt_selfDO", "r_sys", "all", ["replogle_k562_essential", "replogle_rpe1_essential"], False),
         ("H3d_CKG_vs_TxPert_GO_rsys", "ckg_pert", "TxPert_GO_untyped", "r_sys", "all", MAIN_DATASETS, True),
         ("H3d_CKG_vs_TxPert_GODO_rsys", "ckg_pert", "TxPert_GO_untyped_selfDO", "r_sys", "all", MAIN_DATASETS, False),
         ("H3e_CKG_vs_TxPert_MG_rsys", "ckg_pert", "TxPert_MG_STRING_untypedGO", "r_sys", "all", MAIN_DATASETS, True),
@@ -386,6 +443,17 @@ def main():
         ("H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_rsys", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
         ("H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_hasCPX", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "has_cpx", main_and_orion, False),
         ("H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_noCPX", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "no_cpx", main_and_orion, False),
+        # --- F1-F2: Exploratory matched fusion controls (R3.6) ---
+        ("F1a_F40CKG_vs_F40Complex_rsys", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_F40_plus_ComplexOnly_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F1b_F40CKG_vs_F402Blk_rsys", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_F40_plus_CpxRest2Blk_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F1c_F40CKG_vs_F40Flat_rsys", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_F40_plus_FlatConcat_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F1d_F40CKG_vs_F40UntypedGO_rsys", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_F40_plus_UntypedGO_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F1e_F40CKG_vs_F40CKGIDF_rsys", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "KRR_PRESAGE_F40_plus_CKG_IDF_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F2a_F40Complex_vs_F40_rsys", "KRR_PRESAGE_F40_plus_ComplexOnly_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F2b_F402Blk_vs_F40_rsys", "KRR_PRESAGE_F40_plus_CpxRest2Blk_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F2c_F40Flat_vs_F40_rsys", "KRR_PRESAGE_F40_plus_FlatConcat_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F2d_F40UntypedGO_vs_F40_rsys", "KRR_PRESAGE_F40_plus_UntypedGO_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
+        ("F2e_F40CKGIDF_vs_F40_rsys", "KRR_PRESAGE_F40_plus_CKG_IDF_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys", "all", main_and_orion, False),
         # --- H5: Shuffled null control ---
         ("H5a_CKG_vs_Shuffled_rsys", "ckg_pert", "shuffled_ckg", "r_sys", "all", all_7, True),
         ("H5b_Shuffled_vs_Mean_rsys", "shuffled_ckg", "train_mean", "r_sys", "all", all_7, False),
@@ -446,9 +514,31 @@ def main():
     contrasts_all = run_contrast_suite("all")
     contrasts_unt = run_contrast_suite("untouched")
 
+    # R3.10: Compute Orion pre-registered 8-test primary family Holm (P1-P8) under full-graph components
+    orion_p1_p8_map = {
+        "H1a_CKG_vs_UntypedGODO_rsys": "P1",
+        "H1b_CKGnoDO_vs_FlatConcatVI_rsys": "P2",
+        "S1a_CKGnoDO_vs_Rand7MKL_rsys": "P3",
+        "S1e_CKGnoDO_vs_CpxRest2Blk_rsys": "P4",
+        "H2a_GOPlus_vs_NoLdef_rsys": "P5",
+        "H2b_VI_vs_noVI_rsys": "P6",
+        "H3i_CKG_vs_GenePert_DO_rsys": "P7",
+        "H3l_CKG_vs_PRESAGE_KRR_F40DO_rsys": "P8",
+    }
+    orion_p1_p8_holm: Dict[str, float] = {}
+    if "orion_hek293t" in all_loaded:
+        p_keys = [k for k in orion_p1_p8_map if "orion_hek293t" in contrasts_unt.get(k, {}).get("per_dataset", {})]
+        p_raws = [contrasts_unt[k]["per_dataset"]["orion_hek293t"]["p_raw"] for k in p_keys]
+        p_adjs = holm_bonferroni(p_raws)
+        for k, ap in zip(p_keys, p_adjs):
+            orion_p1_p8_holm[k] = ap
+            contrasts_unt[k]["per_dataset"]["orion_hek293t"]["p_holm_orion_registered"] = ap
+            contrasts_all[k]["per_dataset"]["orion_hek293t"]["p_holm_orion_registered"] = ap
+
     master = {
-        "protocol_version": "1.2.0",
-        "clustering": "complex_portal_connected_components_all_screens",
+        "protocol_version": "1.2.1",
+        "clustering": "full_graph_complex_portal_connected_components_all_screens",
+        "orion_registered_p1_p8_holm": orion_p1_p8_holm,
         "summary": summary_by_ds,
         "contrasts": contrasts_all,
         "contrasts_untouched": contrasts_unt,
@@ -579,37 +669,7 @@ def main():
 
     # 4. Auto-generate Table 1 (template-sized \scriptsize, NO shrink, matched +shift on every comparator!)
     t1_datasets = [d for d in PRIMARY_TABLE_DATASETS if d in summary_by_ds]
-    t1_rows = [
-        # Upper group: no external perturbation screens or wet-lab CRISPR embeddings
-        ("Constant train mean (no shift)", "train_mean", "single"),
-        ("Curveball-shuffled CKG (no shift)", "shuffled_ckg", "single"),
-        ("scGPT (frozen, no shift)", "scgpt", "single"),
-        ("GEARS (frozen, no shift)", "gears", "single"),
-        ("LPM two-sided (+shift)", "lpm_selftrained_exact_selfDO", "single"),
-        ("GO-Plus SVD-128 (+shift)", "go_lsa_svd_krr_selfDO", "single"),
-        ("GenePert (GenePT ridge, +shift)", "genepert_ridge_selfDO", "single"),
-        ("Untyped GO KRR (+shift)", "untyped_go_krr_selfDO", "single"),
-        ("Complex Portal only (+shift)", "complex_only_vi_selfDO", "single"),
-        ("Flat concat GO-Plus (+shift)", "flat_concat_vi_selfDO", "single"),
-        ("Random 7-group MKL (+shift)", "random_7group_mkl_vi_selfDO", "single"),
-        ("Complex $|$ flat GO 2-blk (+shift)", "cpx_vs_rest_2block_vi_selfDO", "single"),
-        ("Complex + direct GO 2-blk (+shift)", "cpx_plus_direct_go_vi_selfDO", "single"),
-        ("GO-Plus edge-only MKL (+shift)", "mkl_go_obo_true_vi_selfDO", "single"),
-        ("TxPert (GO / CKG, +shift)", "TxPert_CKG_only_selfDO", "single"),
-        ("PertAdapt (GO / CKG, +shift)", "PertAdapt_CKG_selfDO", "single"),
-        ("PRESAGE GAT K35 (+shift)", "NN_PRESAGE_Knowledge_35_selfDO", "single"),
-        ("PRESAGE KRR K35 (+shift)", "KRR_PRESAGE_Knowledge_35_selfDO", "single"),
-        ("CKG-Pert (7-block, +shift)", "ckg_pert", "single"),
-        # Lower group: wet-lab multi-source (DepMap/OPS), PPI, and cross-screen transfer
-        ("PRESAGE GAT F40 (+shift)", "NN_PRESAGE_Full_40_selfDO", "multi"),
-        ("PRESAGE GAT F40 + CKG (+shift)", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
-        ("PRESAGE KRR F40 (+shift)", "KRR_PRESAGE_Full_40_selfDO", "multi"),
-        ("PRESAGE KRR F40 + CKG (+shift)", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
-        ("STRING + CKG-Pert (+shift)", "string_plus_ckg_pert", "multi"),
-        ("Cross-screen (Track B, +shift)", "track_b_other_only_selfDO", "multi"),
-        ("Cross-screen + CKG-Pert (+shift)", "track_b_other_plus_ckg_pert", "multi"),
-    ]
-    # Note: show TxPert GO and PertAdapt GO on their own crisp rows too so native vs CKG is visible!
+    # Table 1 rows (template-sized \scriptsize, NO shrink, matched +shift on every comparator)
     t1_rows = [
         ("Constant train mean (no shift)", "train_mean", "single"),
         ("Curveball-shuffled CKG (no shift)", "shuffled_ckg", "single"),
@@ -622,17 +682,17 @@ def main():
         ("Flat concat GO-Plus (+shift)", "flat_concat_vi_selfDO", "single"),
         ("Random 7-group MKL (+shift)", "random_7group_mkl_vi_selfDO", "single"),
         ("Complex $|$ flat GO 2-blk (+shift)", "cpx_vs_rest_2block_vi_selfDO", "single"),
-        ("Complex + direct GO 2-blk (+shift)", "cpx_plus_direct_go_vi_selfDO", "single"),
         ("GO-Plus edge-only MKL (+shift)", "mkl_go_obo_true_vi_selfDO", "single"),
-        ("TxPert (untyped GO, +shift)", "TxPert_GO_untyped_selfDO", "single"),
-        ("TxPert (CKG multi-graph, +shift)", "TxPert_CKG_only_selfDO", "single"),
-        ("PertAdapt (untyped GO, +shift)", "PertAdapt_GO_untyped_selfDO", "single"),
-        ("PertAdapt (CKG, +shift)", "PertAdapt_CKG_selfDO", "single"),
-        ("PRESAGE GAT K35 (+shift)", "NN_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("TxPert$^{\\ddagger}$ (untyped GO, +shift)", "TxPert_GO_untyped_selfDO", "single"),
+        ("TxPert$^{\\ddagger}$ (CKG multi-graph, +shift)", "TxPert_CKG_only_selfDO", "single"),
+        ("PertAdapt$^{\\ddagger}$ (untyped GO, +shift)", "PertAdapt_GO_untyped_selfDO", "single"),
+        ("PertAdapt$^{\\ddagger}$ (CKG, +shift)", "PertAdapt_CKG_selfDO", "single"),
+        ("PRESAGE GAT$^{\\ddagger}$ K35 (+shift)", "NN_PRESAGE_Knowledge_35_selfDO", "single"),
         ("PRESAGE KRR K35 (+shift)", "KRR_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("PRESAGE KRR K35 + CKG (+shift)", "KRR_PRESAGE_Knowledge_35_plus_CKG_selfDO", "single"),
         ("CKG-Pert (7-block, +shift)", "ckg_pert", "single"),
-        ("PRESAGE GAT F40 (+shift)", "NN_PRESAGE_Full_40_selfDO", "multi"),
-        ("PRESAGE GAT F40 + CKG (+shift)", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("PRESAGE GAT$^{\\ddagger}$ F40 (+shift)", "NN_PRESAGE_Full_40_selfDO", "multi"),
+        ("PRESAGE GAT$^{\\ddagger}$ F40 + CKG (+shift)", "NN_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
         ("PRESAGE KRR F40 (+shift)", "KRR_PRESAGE_Full_40_selfDO", "multi"),
         ("PRESAGE KRR F40 + CKG (+shift)", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
         ("STRING + CKG-Pert (+shift)", "string_plus_ckg_pert", "multi"),
@@ -676,6 +736,7 @@ def main():
             f"\\caption{{{caption}\\label{{{label}}}}}",
             "\\centering",
             "\\scriptsize",
+            "\\renewcommand{\\arraystretch}{0.94}",
             "\\setlength{\\tabcolsep}{3.0pt}",
             "\\begin{tabular}{@{}l" + "c" * len(t1_datasets) + "@{}}",
             "\\toprule",
@@ -719,7 +780,7 @@ def main():
     write_master_table(
         "untouched",
         "gen_table1_untouched.tex",
-        "Perturb-seq benchmark on non-development-overlapping splits (fold~0 of Nadig/GWPS, seed~1 of K562/RPE1; $n{=}2{,}272$, rescored in Pass~2) and the prospective single-shot X-Atlas/Orion HEK293T holdout (Orion*, 5-fold CV, $n{=}4{,}297$, pre-2024 GO-Plus and GAF). Entries show residual correlation $r_{\\mathrm{sys}}$ ($\\uparrow$) and magnitude-ranked top-20 control-delta MSE ($\\downarrow$, in parentheses); scGPT / GEARS row shows $r_{\\mathrm{sys}}$ only. Every predictor below the frozen baselines includes the matched on-target shift (+shift). Bold marks the best displayed value per column within curated/single-screen models (upper sections) and wet-lab multi-source, PPI, or cross-screen models (lower sections).",
+        "Exploratory benchmark on non-development-overlapping splits (fold~0 of Nadig/GWPS, seed~1 of K562/RPE1; $n{=}2{,}272$, Pass~2) and prospective single-shot X-Atlas/Orion HEK293T (Orion*, 5-fold CV, $n{=}4{,}297$, pre-2024 GO-Plus/GAF). Entries give $r_{\\mathrm{sys}}$ ($\\uparrow$) and top-20 control-delta MSE ($\\downarrow$, parentheses); scGPT/GEARS shows $r_{\\mathrm{sys}}$; $^{\\ddagger}$denotes local pseudobulk neural adaptations. All rows below frozen baselines include the matched on-target shift (+shift). Bold marks column best within curated/non-wet-lab models (upper) and wet-lab/PPI/cross-screen models (lower).",
         "tab:master",
     )
     write_master_table(
@@ -747,12 +808,21 @@ def main():
         s = f"{x:+.3f}"
         return s.replace("+0.", "+.").replace("-0.", "-.")
 
+    def short_seed(x: float) -> str:
+        s = f"{x:+.2f}"
+        return s.replace("+0.", "+.").replace("-0.", "-.")
+
+    neural_ckeys = {
+        "H4a_TxPert_CKGDO_vs_GODO_rsys",
+        "H4f_PRESAGE_F40_CKGDO_vs_DO_rsys",
+        "H4i_PertAdapt_CKGDO_vs_GODO_rsys",
+    }
+
     t2_rows = [
         ("CKG vs Untyped GO (+shift)", "H1a_CKG_vs_UntypedGODO_rsys"),
         ("CKG vs Flat concat (no shift)", "H1b_CKGnoDO_vs_FlatConcatVI_rsys"),
         ("CKG vs Random 7-grp (no shift)", "S1a_CKGnoDO_vs_Rand7MKL_rsys"),
         ("CKG vs Complex $|$ GO 2-blk", "S1e_CKGnoDO_vs_CpxRest2Blk_rsys"),
-        ("CKG vs Complex+dirGO 2-blk", "S1d_CKGnoDO_vs_CpxDirectGO_rsys"),
         ("GO-Plus vs no-ldef edges", "H2a_GOPlus_vs_NoLdef_rsys"),
         ("Residual-wt vs IDF (no shift)", "H2b_VI_vs_noVI_rsys"),
         ("CKG vs GenePert (+shift)", "H3i_CKG_vs_GenePert_DO_rsys"),
@@ -761,13 +831,16 @@ def main():
         ("\\quad $\\ge$2 complex mates", "H3l_CKG_vs_PRESAGE_KRR_F40DO_hasCPX"),
         ("\\quad $<$2 complex mates", "H3l_CKG_vs_PRESAGE_KRR_F40DO_noCPX"),
         ("KRR F40+CKG vs KRR F40", "H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_rsys"),
-        ("TxPert CKG vs GO (+shift)", "H4a_TxPert_CKGDO_vs_GODO_rsys"),
-        ("PRESAGE GAT F40+CKG vs F40", "H4f_PRESAGE_F40_CKGDO_vs_DO_rsys"),
-        ("PertAdapt CKG vs GO (+shift)", "H4i_PertAdapt_CKGDO_vs_GODO_rsys"),
+        ("\\quad vs F40+Complex only", "F1a_F40CKG_vs_F40Complex_rsys"),
+        ("\\quad vs F40+Cpx$|$GO 2-blk", "F1b_F40CKG_vs_F402Blk_rsys"),
+        ("\\quad vs F40+Flat concat", "F1c_F40CKG_vs_F40Flat_rsys"),
+        ("TxPert$^{\\ddagger}$ CKG vs GO ($s_0/s_1/s_2$)", "H4a_TxPert_CKGDO_vs_GODO_rsys"),
+        ("PRESAGE GAT$^{\\ddagger}$ F40+CKG", "H4f_PRESAGE_F40_CKGDO_vs_DO_rsys"),
+        ("PertAdapt$^{\\ddagger}$ CKG vs GO", "H4i_PertAdapt_CKGDO_vs_GODO_rsys"),
     ]
     t2_breaks = {
         "H2b_VI_vs_noVI_rsys",
-        "H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_rsys",
+        "F1c_F40CKG_vs_F40Flat_rsys",
     }
 
     t2_datasets = [d for d in PRIMARY_TABLE_DATASETS if d in summary_by_ds]
@@ -776,25 +849,26 @@ def main():
             "untouched",
             contrasts_unt,
             "gen_table2_ablations.tex",
-            "Paired contrasts on the primary non-development-overlapping splits (fold~0 / seed~1) and prospective X-Atlas/Orion HEK293T (Orion*). Entries give paired $\\Delta r_{\\mathrm{sys}}$ with within-row Holm--Bonferroni adjusted two-sided Complex Portal connected-component cluster sign-flip significance ($^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$; 10{,}000 permutations; under the pre-registered 8-test Orion* family P1--P8 all $p_{\\mathrm{Holm}}\\ge 0.16$) and 95\\% component-cluster bootstrap half-width ($\\pm(\\mathrm{CI}_{\\mathrm{hi}}-\\mathrm{CI}_{\\mathrm{lo}})/2$; 5{,}000 draws; leading zeros omitted). Exact asymmetric interval endpoints and full-CV contrasts appear in the repository report.",
+            "Paired $\\Delta r_{\\mathrm{sys}}$ on exploratory non-development-overlapping splits (fold~0 / seed~1, Pass~2) and prospective Orion* (5-fold CV). Kernel rows give full-graph Complex Portal component-cluster 95\\% bootstrap half-width ($\\pm$; 5{,}000 draws; leading zeros omitted) and sign-flip significance ($^{*}p{<}0.05$, $^{**}p{<}0.01$, $^{***}p{<}0.001$; 10{,}000 perms): active screens use within-row Holm; Orion* uses registered 8-test P1--P8 Holm (all $p_{\\mathrm{Holm}}{\\ge}0.16$), with $^{\\dagger}$for registered secondary P8b (unadjusted $p{=}0.001$) and exploratory post-hoc fusion rows. Local pseudobulk neural rows ($^{\\ddagger}$) omit seed-pooled stars and report individual seed deltas $s_0/s_1/s_2$.",
             "tab:contrasts",
         ),
         (
             "all",
             contrasts_all,
             "gen_table2_fullcv.tex",
-            "Paired contrasts on full cross-validation plus prospective X-Atlas/Orion HEK293T. Format as in Table~\\ref{tab:contrasts}.",
+            "Paired contrasts on exploratory full cross-validation plus prospective X-Atlas/Orion HEK293T. Format as in Table~\\ref{tab:contrasts}.",
             "tab:contrasts_fullcv",
         ),
     ]:
         hdr_cols = [("Orion*" if d == "orion_hek293t" else DS_SHORT[d]) for d in t2_datasets]
         t2_lines = [
-            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.2.0) — DO NOT EDIT BY HAND",
+            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.2.1) — DO NOT EDIT BY HAND",
             "\\begin{table*}[t]",
             f"\\caption{{{cap}\\label{{{lbl}}}}}",
             "\\centering",
             "\\scriptsize",
-            "\\setlength{\\tabcolsep}{1.6pt}",
+            "\\renewcommand{\\arraystretch}{0.94}",
+            "\\setlength{\\tabcolsep}{1.2pt}",
             "\\begin{tabular}{@{}l" + "c" * len(t2_datasets) + "@{}}",
             "\\toprule",
             "Contrast (matched shift) & " + " & ".join(hdr_cols) + " \\\\",
@@ -807,8 +881,19 @@ def main():
                 r = per_ds.get(ds)
                 if r is None:
                     cells.append("--")
+                elif ckey in neural_ckeys and r.get("seed_deltas"):
+                    sd_txt = "/".join(short_seed(x) for x in r["seed_deltas"])
+                    cells.append(sd_txt)
                 else:
-                    st = sig_stars(r["p_holm"])
+                    if ds == "orion_hek293t":
+                        if "p_holm_orion_registered" in r:
+                            st = sig_stars(r["p_holm_orion_registered"])
+                        elif ckey == "H4k_PRESAGE_KRR_F40CKG_vs_F40_DO_rsys":
+                            st = "$^{\\dagger}$"
+                        else:
+                            st = ""
+                    else:
+                        st = sig_stars(r["p_holm"])
                     hw = 0.5 * (r["ci_hi"] - r["ci_lo"])
                     hw_s = f"{hw:.3f}".replace("0.", ".")
                     cells.append(f"{short_delta(r['delta'])}{st}\\,($\\pm${hw_s})")

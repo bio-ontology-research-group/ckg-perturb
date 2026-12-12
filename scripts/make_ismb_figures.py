@@ -74,7 +74,7 @@ DS_COMPACT = {
 
 def make_fig1_method():
     """Figure 1: GO-Plus OWL logical-definition bridges & CKG-Pert workflow schematic."""
-    fig = plt.figure(figsize=(7.1, 3.85))
+    fig = plt.figure(figsize=(7.1, 3.35))
     gs = fig.add_gridspec(2, 1, height_ratios=[1.0, 1.22], hspace=0.20)
     axA = fig.add_subplot(gs[0])
     axB = fig.add_subplot(gs[1])
@@ -196,7 +196,7 @@ def make_fig2_sota(master: dict, slice_key: str = "untouched"):
     """Figure 2: Benchmark across 5 fold-0/seed-1 splits + prospective Orion HEK293T (matched +shift)."""
     summary = master["summary"]
     present = [(ds, lbl) for ds, lbl in MAIN_DS if ds in summary]
-    fig, axes = plt.subplots(1, len(present), figsize=(7.2, 3.25), sharey=True)
+    fig, axes = plt.subplots(1, len(present), figsize=(7.2, 2.75), sharey=True)
 
     model_specs = [
         ("shuffled_ckg", "Shuffled CKG", C_GRAY),
@@ -207,10 +207,11 @@ def make_fig2_sota(master: dict, slice_key: str = "untouched"):
         ("random_7group_mkl_vi_selfDO", "Random 7-grp (+shift)", "#AA9944"),
         ("flat_concat_vi_selfDO", "Flat concat (+shift)", "#7799AA"),
         ("cpx_vs_rest_2block_vi_selfDO", "Complex | GO 2-blk (+shift)", "#336699"),
-        ("TxPert_GO_untyped_selfDO", "TxPert GO (+shift)", C_PURPLE),
-        ("PertAdapt_GO_untyped_selfDO", "PertAdapt GO (+shift)", "#882255"),
-        ("NN_PRESAGE_Full_40_selfDO", "PRESAGE GAT F40 (+shift)", C_ORANGE),
+        ("TxPert_GO_untyped_selfDO", "TxPert$\\ddagger$ GO (+shift)", C_PURPLE),
+        ("PertAdapt_GO_untyped_selfDO", "PertAdapt$\\ddagger$ GO (+shift)", "#882255"),
+        ("NN_PRESAGE_Full_40_selfDO", "PRESAGE GAT$\\ddagger$ F40 (+shift)", C_ORANGE),
         ("KRR_PRESAGE_Knowledge_35_selfDO", "PRESAGE KRR K35 (+shift)", "#CC5500"),
+        ("KRR_PRESAGE_Knowledge_35_plus_CKG_selfDO", "PRESAGE KRR K35+CKG", "#228833"),
         ("KRR_PRESAGE_Full_40_selfDO", "PRESAGE KRR F40 (+shift)", "#8C2D04"),
         ("ckg_pert", "CKG-Pert 7-blk (+shift)", C_BLUE),
         ("KRR_PRESAGE_Full_40_plus_CKG_selfDO", "PRESAGE KRR F40+CKG", C_TEAL),
@@ -271,7 +272,7 @@ def make_fig3_ablations_ood(master: dict):
     contrasts = master["contrasts_untouched"]
     ds_keys = [d for d, _ in MAIN_DS if d in summary]
 
-    fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.85), gridspec_kw={"width_ratios": [1.24, 1.06, 0.98]})
+    fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.38), gridspec_kw={"width_ratios": [1.24, 1.06, 0.98]})
 
     # Panel A: Primary-slice surgical ablations with component-cluster 95% CIs
     ax = axes[0]

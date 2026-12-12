@@ -22,9 +22,9 @@ Graph neural networks, single-cell foundation adapters, and multi-source perturb
 
 ---
 
-## Benchmark Summary (v1.2.0)
+## Benchmark Summary (v1.2.1)
 
-Entries show residual correlation $r_{\mathrm{sys}}$ ($\uparrow$) and magnitude-ranked top-20 control-delta MSE ($\downarrow$, in parentheses) on the five non-development-overlapping splits (fold 0 of Nadig/GWPS, seed 1 of K562/RPE1; $n=2{,}272$, rescored in Pass 2) and the **prospective single-shot 2025 X-Atlas/Orion HEK293T holdout** (`Orion*`, $n=4{,}297$, unfiltered low-signal screen, pre-2024 GO-Plus and GAF, scored once from tag `v1.2.0-pre-orion`). All predictors below frozen baselines include the matched on-target shift (`+shift`).
+Entries show residual correlation $r_{\mathrm{sys}}$ ($\uparrow$) and magnitude-ranked top-20 control-delta MSE ($\downarrow$, in parentheses) on exploratory non-development-overlapping splits (fold 0 of Nadig/GWPS, seed 1 of K562/RPE1; $n=2{,}272$, rescored in Pass 2) and the **prospective single-shot 2025 X-Atlas/Orion HEK293T holdout** (`Orion*`, $n=4{,}297$, unfiltered screen, pre-2024 GO-Plus and GAF, scored once from tag `v1.2.0-pre-orion`). All predictors below frozen baselines include the matched on-target shift (`+shift`).
 
 | Model | K562 (272) | RPE1 (384) | HepG2 (432) | Jurkat (454) | GWPS (730) | Orion* (4,297) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -38,18 +38,19 @@ Entries show residual correlation $r_{\mathrm{sys}}$ ($\uparrow$) and magnitude-
 | Random 7-group MKL (+shift) | 0.527 (0.098) | 0.432 (0.218) | 0.371 (0.130) | 0.339 (0.106) | 0.275 (0.056) | 0.034 (0.015) |
 | Complex \| flat GO 2-blk (+shift) | **0.556** (0.099) | **0.466** (0.211) | **0.404** (0.129) | **0.361** (0.100) | 0.286 **(0.055)** | 0.021 (0.015) |
 | GO-Plus edge-only MKL (+shift) | 0.554 (0.099) | 0.460 (0.210) | 0.397 (0.130) | 0.359 (0.102) | **0.297** (0.057) | 0.022 (0.015) |
-| PRESAGE KRR K35 (+shift) | 0.478 (0.110) | 0.412 (0.226) | 0.361 (0.132) | 0.320 (0.110) | 0.262 (0.059) | **0.040** (0.015) |
-| CKG-Pert (7-block, +shift) | 0.555 **(0.097)** | 0.463 (0.209) | 0.396 (0.129) | **0.361** (0.102) | 0.287 **(0.055)** | 0.025 (0.015) |
+| PRESAGE KRR K35 (+shift) | 0.478 (0.110) | 0.412 (0.226) | 0.361 (0.132) | 0.320 (0.110) | 0.262 (0.059) | 0.040 (0.015) |
+| PRESAGE KRR K35 + CKG (+shift) | 0.549 **(0.092)** | **0.490** (0.205) | **0.413 (0.123)** | **0.367 (0.098)** | **0.307** (0.056) | **0.050** (0.015) |
+| CKG-Pert (7-block, +shift) | 0.555 (0.097) | 0.463 (0.209) | 0.396 (0.129) | 0.361 (0.102) | 0.287 **(0.055)** | 0.025 (0.015) |
 | PRESAGE KRR F40 (+shift) | 0.519 (0.104) | 0.446 (0.204) | 0.395 (0.124) | 0.352 (0.104) | 0.289 (0.057) | 0.040 (0.015) |
 | PRESAGE KRR F40 + CKG (+shift) | 0.568 (0.090) | 0.522 (0.198) | 0.431 (0.118) | 0.385 (0.095) | 0.300 (0.052) | **0.051** (0.015) |
 | Cross-screen + CKG-Pert (+shift) | **0.632 (0.072)** | **0.562 (0.171)** | **0.534 (0.091)** | **0.504 (0.073)** | **0.350 (0.048)** | -- |
 
 **Key empirical takeaways:**
-- **Complex separation drives the active-screen gain:** A 2-block split separating Complex Portal from flat GO matches or edges 7-block CKG-Pert on four of five active screens, outperforming 35-source PRESAGE KRR and matching 40-source PRESAGE KRR overall (`+0.035` to `+0.079` higher on genes with $\ge 2$ Complex Portal training partners; `-0.010` to `-0.034` lower on remaining genes).
+- **Complex separation drives the active-screen gain:** A 2-block split separating Complex Portal from flat GO matches or edges 7-block CKG-Pert on four of five active screens, outperforming 35-source PRESAGE KRR and matching 40-source PRESAGE KRR overall (`+0.045` to `+0.082` higher on disjoint genes with $\ge 2$ Complex Portal training partners; `-0.010` to `-0.034` lower on remaining genes).
 - **GO-Plus logical-definition hypothesis unsupported:** Adding GO-Plus OWL logical definitions over edge-only GO-Plus changed $r_{\mathrm{sys}}$ by `-0.010` to `+0.004` (significantly lower on primary GWPS, `-0.010`, $p_{\mathrm{global}}=0.019$; null on prospective Orion HEK293T, `+0.004`, $p_{\mathrm{Holm}}=1.00$).
-- **Low-SNR boundary & multi-source gain on prospective Orion HEK293T:** Residual-agreement pruning over-clipped ontology classes under low signal-to-noise (`0.022` vs `0.032` IDF-only MKL), whereas combining 40-source PRESAGE KRR with CKG led all six screens (`+0.010`, $p_{\mathrm{Holm}}=0.0014$ on Orion; `+0.012` to `+0.076` on the five active screens).
+- **Prospective Orion HEK293T & matched fusion controls:** Residual-agreement weighting pruned `57.1%` of features on unfiltered Orion (vs `14.3%`–`23.1%` on active screens) and trailed IDF-only MKL (`0.022` vs `0.032`). Adding CKG features improved 40-source PRESAGE KRR on all six screens (`+0.010`, registered secondary $p=0.001$ on Orion; `+0.012` to `+0.076` on active screens), with a simpler 2-block Complex | flat GO fusion matching 5-block fusion on five of six screens.
 
-Full component-clustered confidence intervals and reports are in [docs/confirmatory_results.md](docs/confirmatory_results.md) and [results/confirmatory/MASTER_CONFIRMATORY_REPORT.md](results/confirmatory/MASTER_CONFIRMATORY_REPORT.md).
+Full component-clustered confidence intervals and reports are in [docs/confirmatory_results.md](docs/confirmatory_results.md) and [results/confirmatory/MASTER_CONFIRMATORY_REPORT.md](results/confirmatory/MASTER_CONFIRMATORY_REPORT.md). All per-perturbation metric archives (`per_pert_metrics_v1.2.1.tar.gz`) are attached to GitHub Release `v1.2.1` for clean-clone table and figure reproduction (see [REPRODUCE.md](REPRODUCE.md)).
 
 ---
 
