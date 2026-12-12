@@ -620,3 +620,65 @@ def test_hct116_contract_integrity():
     assert len(contract["secondary_contrasts"]) == 5
     assert {c["id"] for c in contract["primary_contrasts"]} == {f"H{i}" for i in range(1, 9)}
     assert {c["id"] for c in contract["secondary_contrasts"]} == {f"S{i}" for i in range(1, 6)}
+
+
+def test_hct116_end_to_end_synthetic(tmp_path, monkeypatch):
+    import importlib.util
+    import json
+    from types import SimpleNamespace
+
+    spec = importlib.util.spec_from_file_location(
+        "run_hct116_prospective", REPO_ROOT / "scripts" / "run_hct116_prospective.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(mod, "OUT_DIR", tmp_path)
+
+    rng = np.random.default_rng(7)
+    n_g, n_r = 30, 25
+    pert_genes = [f"G{i}" for i in range(n_g)]
+    readout_top = [f"G{i}" for i in range(n_r)]
+    D_top = rng.normal(0.0, 0.2, size=(n_g, n_r))
+    D_full = D_top.astype(np.float32)
+
+    # Synthetic OntologyCKG-like stub with 2 complexes (6 genes each) so has_cpx & no_cpx are both non-empty
+    cpx_mem = {"CPX1": set(pert_genes[:8]), "CPX2": set(pert_genes[8:16])}
+    gene_cpx = {}
+    for cid, mems in cpx_mem.items():
+        for g in mems:
+            gene_cpx.setdefault(g, set()).add(cid)
+    ckg_stub = SimpleNamespace(complex_members=cpx_mem, gene_complexes=gene_cpx)
+
+    def make_blks():
+        out = {}
+        all_keys = list(mod.CKG_V1_BLOCKS) + list(mod.GO_OBO_V1_BLOCKS) + [
+            "untyped_go", "direct_go", "flat_concat_goplus", "flat_non_cpx_goplus"
+        ]
+        for k in set(all_keys):
+            out[k] = {
+                g: {f"{k}_t{j}": 1.0 for j in range(4) if (i + j) % 3 == 0}
+                for i, g in enumerate(pert_genes)
+            }
+        return out
+
+    blks = make_blks()
+    shuf = blks["flat_concat_goplus"]
+    rand7 = {f"r{i}": blks["complex"] for i in range(7)}
+    M_genept = rng.normal(size=(n_g, 16))
+    K_eye = np.eye(n_g, dtype=np.float64)
+    K_tiers = {t: K_eye.copy() for t in mod.TIER_NAMES}
+    fold_chunks = [np.sort(c) for c in np.array_split(np.arange(n_g), 5)]
+
+    cache_dir = tmp_path / "cache"
+    for fi in range(5):
+        mod.run_single_fold(
+            fi, fold_chunks, pert_genes, readout_top, D_full, D_top,
+            ckg_stub, ckg_stub, blks, blks, shuf, rand7,
+            M_genept, K_eye, K_eye, K_eye, K_tiers, cache_dir,
+        )
+    mod.merge_folds(cache_dir, pert_genes, readout_top, ckg_stub)
+    rep = json.loads((tmp_path / "orion_prospective_hct116.json").read_text())
+    assert rep["n_obs"] == n_g
+    assert set(rep["primary_contrasts"].keys()) == {f"H{i}" for i in range(1, 9)}
+    assert set(rep["secondary_contrasts"].keys()) == {f"S{i}" for i in range(1, 6)}
+    assert (tmp_path / "orion_prospective_hct116_per_pert.npz").exists()

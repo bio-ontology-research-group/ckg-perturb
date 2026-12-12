@@ -331,9 +331,13 @@ def run_single_fold(
     gc.collect()
 
     if M_genept is not None:
-        K_gp = linear_ridge_kernel_dense(M_genept[idx_order])
-        gp_folds = [{"g": (K_gp[np.ix_(itr, itr)], K_gp[np.ix_(iva, itr)], np.ones(len(itr)), np.ones(len(iva)))} for itr, iva in inner_splits]
-        a_gp = select_single_alpha_mse(inner_splits, gp_folds, D_tr_top, "g", alphas=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0))
+        M_f = M_genept[idx_order]
+        K_gp = linear_ridge_kernel_dense(M_f, tr_idx)
+        gp_folds = []
+        for itr, iva in inner_splits:
+            Kin = linear_ridge_kernel_dense(M_f[:n_tr], itr)
+            gp_folds.append({"g": (Kin[np.ix_(itr, itr)], Kin[np.ix_(iva, itr)], np.ones(len(itr)), np.ones(len(iva)))})
+        a_gp = select_single_alpha_mse(inner_splits, gp_folds, D_tr_top, "g", alphas_full=(0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0))
         p_gp = krr_fit_predict(K_gp[:n_tr, :n_tr], K_gp[n_tr:, :n_tr], D_tr_top, a_gp)
         add_v("genepert_ridge", p_gp, {"fold": fi, "alpha": a_gp})
         add_v("genepert_ridge_selfDO", with_do(p_gp), {"fold": fi, "alpha": a_gp})
@@ -535,8 +539,8 @@ def merge_folds(fold_cache_dir: Path, pert_genes: List[str], readout_top: List[s
             mask = has_cpx_arr if st == "has_cpx" else (no_cpx_arr if st == "no_cpx" else np.ones(len(va), dtype=bool))
             a_s, b_s = va[mask], vb[mask]
             c_s = [comp_ids[i] for i in range(len(comp_ids)) if mask[i]]
-            est, lo, hi = paired_gene_bootstrap(a_s, b_s, n_boot=5000, seed=seed_base + idx, clusters=c_s)
-            p_raw = paired_gene_signflip_p(a_s, b_s, n_perm=10000, seed=seed_base + 100 + idx, clusters=c_s)
+            b_res = paired_gene_bootstrap(a_s, b_s, c_s, n_boot=5000, seed=seed_base + idx)
+            p_raw = paired_gene_signflip_p(a_s, b_s, c_s, n_perm=10000, seed=seed_base + 100 + idx)
             out[cid] = {
                 "id": cid,
                 "model_a": ma,
@@ -545,9 +549,9 @@ def merge_folds(fold_cache_dir: Path, pert_genes: List[str], readout_top: List[s
                 "metric": mk,
                 "n_obs": int(mask.sum()),
                 "n_clusters": len(set(c_s)),
-                "delta": float(est),
-                "ci_lo": float(lo),
-                "ci_hi": float(hi),
+                "delta": float(b_res["delta"]),
+                "ci_lo": float(b_res["ci_lo"]),
+                "ci_hi": float(b_res["ci_hi"]),
                 "p_raw": float(p_raw),
                 "description": sp.get("description", ""),
             }
