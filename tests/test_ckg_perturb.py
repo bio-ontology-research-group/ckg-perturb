@@ -559,3 +559,36 @@ def test_prospective_orion_contract_sha256():
         expected_hash, rel_name = line.split()
         actual_hash = hashlib.sha256((REPO_ROOT / rel_name).read_bytes()).hexdigest()
         assert actual_hash == expected_hash, f"Digest mismatch for {rel_name}"
+
+
+def test_orion_registered_family_matches_contract():
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location(
+        "compile_confirmatory_results", REPO_ROOT / "scripts" / "compile_confirmatory_results.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    contract = json.loads((REPO_ROOT / "PROSPECTIVE_ORION_CONTRACT.json").read_text())
+    # Reconstruct contrast_specs directly from source by running the helper against minimal matching specs
+    alias = {"mkl_go_edge_only_vi": "mkl_go_obo_true_vi"}
+    dummy_specs = []
+    for item in contract["primary_contrasts"] + contract["secondary_contrasts"]:
+        ma = alias.get(item["model_a"], item["model_a"])
+        mb = alias.get(item["model_b"], item["model_b"])
+        dummy_specs.append((f"key_{item['id']}", ma, mb, item["metric"], "all", ["orion_hek293t"], False))
+    prim_map, sec_map = mod.load_orion_contract_families(dummy_specs)
+    assert set(prim_map.values()) == {c["id"] for c in contract["primary_contrasts"]}
+    assert len(prim_map) == 8
+    assert set(sec_map.values()) == {c["id"] for c in contract["secondary_contrasts"]}
+    assert len(sec_map) == 3
+    # Verify actual saved master_confirmatory_stats.json once regenerated matches P1..P8 exact IDs
+    master_p = REPO_ROOT / "results" / "confirmatory" / "master_confirmatory_stats.json"
+    if master_p.exists():
+        m = json.loads(master_p.read_text())
+        if "orion_registered_p1_p8_map" in m:
+            assert set(m["orion_registered_p1_p8_map"].values()) == {f"P{i}" for i in range(1, 9)}
+            assert "H3k_CKG_vs_PRESAGE_KRR_K35DO_rsys" in m["orion_registered_p1_p8_map"]
+            assert "H2b_VI_vs_noVI_rsys" not in m["orion_registered_p1_p8_map"]

@@ -1,6 +1,6 @@
 # Data Acquisition and Benchmark Reproduction Guide
 
-All evaluation protocols follow [`CONFIRMATORY_CONTRACT.json`](../CONFIRMATORY_CONTRACT.json) (Pass 1 / Pass 2 exploratory rescoring on the five established Perturb-seq screens) and [`PROSPECTIVE_ORION_CONTRACT.json`](../PROSPECTIVE_ORION_CONTRACT.json) (pre-registered single-shot prospective holdout on 2025 X-Atlas/Orion HEK293T, tagged `v1.2.0-pre-orion` before downloading Orion arrays). Verify contract integrity before running reproductions:
+All evaluation protocols follow [`CONFIRMATORY_CONTRACT.json`](../CONFIRMATORY_CONTRACT.json) (first and second exploratory scoring rounds on the five established Perturb-seq screens) and [`PROSPECTIVE_ORION_CONTRACT.json`](../PROSPECTIVE_ORION_CONTRACT.json) (pre-registered single-shot prospective holdout on the PIE 4,297-target X-Atlas/Orion HEK293T release, tagged `v1.2.0-pre-orion` before downloading Orion arrays). Verify contract integrity before running reproductions:
 
 ```bash
 sha256sum -c CONFIRMATORY_CONTRACT.sha256
@@ -90,13 +90,13 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
 
 ## 3. Clean-Clone Table & Figure Reproduction (Using Release Metric Archive)
 
-Per-perturbation metric archives (`results/confirmatory/*_per_pert.npz`, ~93 MB uncompressed) are published as a GitHub Release asset (`per_pert_metrics_v1.2.1.tar.gz`) alongside the tagged release so any clean clone can independently verify every table, figure, bootstrap CI, and permutation $p$-value without retraining GPU models:
+Per-perturbation metric archives (`results/confirmatory/*_per_pert.npz`, ~93 MB uncompressed) are published as a GitHub Release asset (`per_pert_metrics_v1.2.2.tar.gz`) alongside the tagged release so any clean clone can independently verify every table, figure, bootstrap CI, and permutation $p$-value without retraining GPU models:
 
 ```bash
 # Download and extract per-perturbation metric archives from the GitHub Release
-curl -L -o per_pert_metrics_v1.2.1.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.2.1/per_pert_metrics_v1.2.1.tar.gz
-tar -xzf per_pert_metrics_v1.2.1.tar.gz -C results/confirmatory/
+curl -L -o per_pert_metrics_v1.2.2.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.2.2/per_pert_metrics_v1.2.2.tar.gz
+tar -xzf per_pert_metrics_v1.2.2.tar.gz -C results/confirmatory/
 
 # Recompile all statistics, component-clustered intervals, LaTeX tables, and vector PDF figures
 uv run python scripts/compile_confirmatory_results.py
@@ -140,11 +140,12 @@ OPENBLAS_NUM_THREADS=16 OMP_NUM_THREADS=16 \
 uv run python scripts/run_supplementary_controls.py
 ```
 
-### 5.3 Exploratory Matched PRESAGE F40 Fusion Controls & Pruning Diagnostics (CPU)
+### 5.3 Exploratory Matched PRESAGE F40 Fusion & Source-Reweighting Controls (CPU)
 
 ```bash
 OPENBLAS_NUM_THREADS=16 OMP_NUM_THREADS=16 \
 uv run python scripts/run_fusion_controls.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_presage_reweight_controls.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 ```
 
 ### 5.4 Prospective Single-Shot 2025 X-Atlas/Orion HEK293T Holdout (CPU)

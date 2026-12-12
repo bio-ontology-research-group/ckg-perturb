@@ -274,7 +274,7 @@ def make_fig3_ablations_ood(master: dict):
 
     fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.38), gridspec_kw={"width_ratios": [1.24, 1.06, 0.98]})
 
-    # Panel A: Primary-slice surgical ablations with component-cluster 95% CIs
+    # Panel A: Primary-slice controlled ablations with component-cluster 95% CIs
     ax = axes[0]
     abl_specs = [
         ("H1b_CKGnoDO_vs_FlatConcatVI_rsys", "vs Flat concat", C_BLUE),
@@ -306,7 +306,7 @@ def make_fig3_ablations_ood(master: dict):
     ax.set_xticklabels([DS_COMPACT[d] for d in ds_keys], rotation=28, ha="right", fontsize=6.3)
     ax.set_ylabel("Paired $\\Delta r_{\\mathrm{sys}}$ (95% CI)")
     ax.set_ylim(ymin_seen, ymax_seen)
-    ax.set_title("a  Surgical ablations", loc="left", fontsize=7.6, pad=5)
+    ax.set_title("a  Controlled ablations", loc="left", fontsize=7.6, pad=5)
     ax.legend(frameon=False, fontsize=5.0, ncol=2, loc="upper right", columnspacing=0.45, handletextpad=0.3, handlelength=1.0)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 

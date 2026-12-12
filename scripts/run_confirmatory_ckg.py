@@ -1,6 +1,6 @@
 """Confirmatory Evaluation (Step 2): Frozen CKG-Pert v1.0, Controlled Ablations,
 Exact Ahlmann-Eltze Two-Sided LPM, True Non-Overwriting Flat & Random-Grouping Controls,
-True go.obo-Only (include_ldefs=False) Ablation, Matched Top-1000 VI, Component-Grouped
+Edge-Only GO-Plus (include_ldefs=False) Ablation, Matched Top-1000 Weighting, Component-Grouped
 OOD Inner CV, and Full Factorial On-Target Knockdown Crossing.
 
 Saves:
@@ -199,7 +199,7 @@ def run_benchmark(
 
     all_u_genes = sorted({g for fl in folds for g in (fl.train_genes + fl.eval_genes)})
     blks_all = ckg.extract_ckg_v1_blocks(all_u_genes)
-    # True go.obo-only extraction (ZERO GO-Plus logicalDefinitionAxioms in part_of/occurs_in/mech_go_reg!)
+    # Edge-only GO-Plus extraction (excludes all logicalDefinitionAxioms from part_of/occurs_in/mech_go_reg)
     blks_obo_true = ckg_obo.extract_ckg_v1_blocks(all_u_genes)
     obo_true_prefixed = {f"obo_true_{b}": blks_obo_true[b] for b in GO_OBO_V1_BLOCKS}
     # Membership-preserving random 7-group partition of exact concatenated 7-block features
@@ -436,11 +436,11 @@ def run_benchmark(
         # 4. Untyped GO KRR (+ selfDO)
         run_krr_pair("untyped_go_krr", "untyped_go_krr_selfDO", [("untyped_go", False)])
 
-        # 5. Complex-only & Complex + Direct GO isolation controls (R1.8)
+        # 5. Complex-only & Complex + Direct GO isolation controls
         run_krr_pair("complex_only_vi", "complex_only_vi_selfDO", [("complex", True)])
         run_krr_pair("cpx_plus_direct_go_vi", "cpx_plus_direct_go_vi_selfDO", [("complex", True), ("direct_go", True)])
 
-        # 6. Flat comparators: legacy flat_all_goplus + true non-overwriting flat_concat_vi (R1.7) + equal-weight 7-block average (R1.8)
+        # 6. Flat comparators: legacy flat_all_goplus + zero-overwrite flat_concat_vi + equal-weight 7-block average
         run_krr_pair("flat_goplus_vi", None, [("flat_all_goplus", True)])
         run_krr_pair("flat_concat_vi", "flat_concat_vi_selfDO", [("flat_concat_goplus", True)])
         run_krr_pair(
@@ -450,23 +450,23 @@ def run_benchmark(
             fixed_weights={b: 1.0 for b in CKG_V1_BLOCKS},
         )
 
-        # 7. Membership-preserving random 7-group MKL control (R1.8)
+        # 7. Membership-preserving random 7-group MKL control
         run_krr_pair("random_7group_mkl_vi", "random_7group_mkl_vi_selfDO", [(b, True) for b in rand7_names])
 
-        # 8. True go.obo-only MKL (include_ldefs=False, ZERO GO-Plus restrictions!) (R1.14)
+        # 8. Edge-only GO-Plus MKL (include_ldefs=False, excluding all logicalDefinitionAxioms)
         run_krr_pair("mkl_go_obo_true_vi", "mkl_go_obo_true_vi_selfDO", [(f"obo_true_{b}", True) for b in GO_OBO_V1_BLOCKS])
 
-        # 9. MKL GO-Plus without VI (+ selfDO)
+        # 9. MKL GO-Plus without residual weighting (+ on-target shift)
         run_krr_pair("mkl_goplus_no_vi", "mkl_goplus_no_vi_selfDO", [(b, False) for b in CKG_V1_BLOCKS])
 
-        # 10. CKG-Pert (full-transcriptome VI & matched top-1000-readout VI) (R1.9, R1.13)
+        # 10. CKG-Pert (full-transcriptome & matched top-1000-readout residual weighting)
         run_krr_pair("ckg_pert_no_selfdo", "ckg_pert", [(b, True) for b in CKG_V1_BLOCKS], vi_source="full")
         run_krr_pair("ckg_pert_top1000_no_selfdo", "ckg_pert_top1000", [(b, True) for b in CKG_V1_BLOCKS], vi_source="top1000")
 
-        # 11. Curveball degree-preserving shuffled CKG (+ selfDO)
+        # 11. Curveball degree-preserving shuffled CKG (+ on-target shift)
         run_krr_pair("shuffled_ckg", "shuffled_ckg_selfDO", [(f"shuf_{b}", True) for b in CKG_V1_BLOCKS])
 
-        # 12. STRING fusion with factorial selfDO crossing (R1.9)
+        # 12. STRING fusion with factorial on-target shift crossing
         run_krr_pair("string_only", "string_only_selfDO", [("string", False)])
         run_krr_pair("string_plus_untyped_go", "string_plus_untyped_go_selfDO", [("string", False), ("untyped_go", False)])
         run_krr_pair(
@@ -475,7 +475,7 @@ def run_benchmark(
             [("string", False)] + [(b, True) for b in CKG_V1_BLOCKS],
         )
 
-        # 13. Track B cross-screen fusion with factorial selfDO crossing (R1.9)
+        # 13. Cross-screen transfer fusion with factorial on-target shift crossing
         if K_other_u is not None:
             run_krr_pair("track_b_other_only", "track_b_other_only_selfDO", [("_other", False)])
             run_krr_pair(

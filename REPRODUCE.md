@@ -14,9 +14,9 @@ sha256sum -c PROSPECTIVE_ORION_CONTRACT.sha256
 ## 2. Fast Clean-Clone Table & Figure Reproduction (Release Archive)
 
 ```bash
-curl -L -o per_pert_metrics_v1.2.1.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.2.1/per_pert_metrics_v1.2.1.tar.gz
-tar -xzf per_pert_metrics_v1.2.1.tar.gz -C results/confirmatory/
+curl -L -o per_pert_metrics_v1.2.2.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.2.2/per_pert_metrics_v1.2.2.tar.gz
+tar -xzf per_pert_metrics_v1.2.2.tar.gz -C results/confirmatory/
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 ```
@@ -38,6 +38,7 @@ uv run python scripts/run_confirmatory_ckg.py \
     --out-dir results/confirmatory
 uv run python scripts/run_supplementary_controls.py
 uv run python scripts/run_fusion_controls.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_presage_reweight_controls.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/run_orion_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/eval_frozen_gears_scgpt.py --out-dir results/confirmatory
 ```

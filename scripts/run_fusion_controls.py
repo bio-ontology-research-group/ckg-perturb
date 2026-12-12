@@ -1,6 +1,6 @@
 """Exploratory matched fusion controls for PRESAGE KRR Full 40 (+shift) and pruning diagnostics.
 
-Evaluates whether the PRESAGE KRR Full 40 + CKG gain (R3.6) requires 5-block CKG
+Evaluates whether the PRESAGE KRR Full 40 + CKG gain requires 5-block CKG
 or is matched by simpler equally informed additions under the exact same 0.5/0.5
 kernel blend, inner-CV ridge selection (KRR_ALPHAS = 0.1..10.0), and matched on-target shift:
   1. KRR_PRESAGE_F40_plus_ComplexOnly_selfDO  (0.5 K_F40 + 0.5 K_complex, residual-weighted)
@@ -11,7 +11,7 @@ kernel blend, inner-CV ridge selection (KRR_ALPHAS = 0.1..10.0), and matched on-
   6. KRR_PRESAGE_Knowledge_35_plus_CKG_selfDO (on Orion HEK293T; already saved on the 5 active screens)
 
 Also records the exact fraction of training features pruned (a_j <= 0) per block
-under residual-agreement weighting on every screen (R3.9 diagnostic).
+under residual-agreement weighting on every screen.
 
 Writes separate output files `ckg_fusion_controls_<dataset>.{json,_per_pert.npz}`
 without modifying any existing confirmatory or registered Orion prospective result file.
@@ -185,7 +185,7 @@ def _load_presage_kernels(all_u_genes: List[str], files: List[str]) -> np.ndarra
 
 def run_screen(dataset: str, orion_dir: Path | None = None) -> Dict:
     t0 = time.time()
-    print(f"\n=== FUSION CONTROLS (R3.6 / R3.9) on {dataset} ===", flush=True)
+    print(f"\n=== FUSION CONTROLS on {dataset} ===", flush=True)
 
     is_orion = dataset == "orion_hek293t"
     if is_orion:
