@@ -1,0 +1,156 @@
+{
+  "provenance": {
+    "gears_runner": "Ahlmann-Eltze et al. run_gears.py (gears==0.1.2, 20 epochs, cell-level autofocus loss)",
+    "scgpt_runner": "Ahlmann-Eltze et al. run_scgpt.py (vocabulary-restricted predictions; uncovered genes fall back to training mean)"
+  },
+  "datasets": {
+    "replogle_k562_essential": {
+      "seed1": {
+        "gears": {
+          "n_eval": 272,
+          "n_covered": 272,
+          "coverage_frac": 1.0,
+          "r_raw_covered": 0.3721319881695191,
+          "r_sys_covered": 0.3028281252307591,
+          "r_sys_diluted_full_test": 0.3028281252307591,
+          "r_sys_pred_centered_covered": 0.2831679457547476,
+          "corr_Pmean_mutr": 0.9357938990834337,
+          "norm_Pmean": 1.5880177251615415,
+          "norm_mutr": 2.1787077666194095,
+          "norm_bias_Pmean_minus_mutr": 0.8617810576467488,
+          "bias_to_mutr_ratio": 0.3955468791410841,
+          "std_P_centered": 0.06537140495331129,
+          "std_Y_centered": 0.13667857779198697,
+          "bias_to_signal_ratio": 0.46101775356328684
+        },
+        "scgpt": {
+          "n_eval": 272,
+          "n_covered": 107,
+          "coverage_frac": 0.39338235294117646,
+          "r_raw_covered": 0.2888222660827486,
+          "r_sys_covered": 0.15450485557191754,
+          "r_sys_diluted_full_test": 0.060779483625717556,
+          "r_sys_pred_centered_covered": 0.25843373234938216,
+          "corr_Pmean_mutr": 0.5392730595107557,
+          "norm_Pmean": 2.6072744691952514,
+          "norm_mutr": 2.1787077666194095,
+          "norm_bias_Pmean_minus_mutr": 2.2726460771689947,
+          "bias_to_mutr_ratio": 1.0431165262220297,
+          "std_P_centered": 0.0449499421300029,
+          "std_Y_centered": 0.14004659318783122,
+          "bias_to_signal_ratio": 1.8575106495519742
+        }
+      },
+      "seed2": {
+        "gears": {
+          "n_eval": 272,
+          "n_covered": 272,
+          "coverage_frac": 1.0,
+          "r_raw_covered": 0.39060656647275704,
+          "r_sys_covered": 0.2589020112970094,
+          "r_sys_diluted_full_test": 0.2589020112970094,
+          "r_sys_pred_centered_covered": 0.29611373756396947,
+          "corr_Pmean_mutr": 0.8878256768132381,
+          "norm_Pmean": 1.9834840023331175,
+          "norm_mutr": 2.081149904480609,
+          "norm_bias_Pmean_minus_mutr": 0.9679746724000413,
+          "bias_to_mutr_ratio": 0.4651153049167873,
+          "std_P_centered": 0.07140090403947824,
+          "std_Y_centered": 0.14310284146154967,
+          "bias_to_signal_ratio": 0.48963376399521696
+        },
+        "scgpt": {
+          "n_eval": 272,
+          "n_covered": 108,
+          "coverage_frac": 0.39705882352941174,
+          "r_raw_covered": 0.30959450507415953,
+          "r_sys_covered": 0.12051875358954402,
+          "r_sys_diluted_full_test": 0.047853034513495415,
+          "r_sys_pred_centered_covered": 0.2180181231310889,
+          "corr_Pmean_mutr": 0.6006713429675768,
+          "norm_Pmean": 3.2724053899056904,
+          "norm_mutr": 2.081149904480609,
+          "norm_bias_Pmean_minus_mutr": 2.435318046383904,
+          "bias_to_mutr_ratio": 1.1701790635748002,
+          "std_P_centered": 0.05436227576509835,
+          "std_Y_centered": 0.1372041943611244,
+          "bias_to_signal_ratio": 1.8103324742556335
+        }
+      }
+    },
+    "replogle_rpe1_essential": {
+      "seed1": {
+        "gears": {
+          "n_eval": 384,
+          "n_covered": 384,
+          "coverage_frac": 1.0,
+          "r_raw_covered": 0.5903381684414075,
+          "r_sys_covered": 0.03726473508825332,
+          "r_sys_diluted_full_test": 0.03726473508825332,
+          "r_sys_pred_centered_covered": 0.17911800015781862,
+          "corr_Pmean_mutr": 0.9499521088343016,
+          "norm_Pmean": 7.3202492761136275,
+          "norm_mutr": 5.742445368342756,
+          "norm_bias_Pmean_minus_mutr": 2.453844713872962,
+          "bias_to_mutr_ratio": 0.4273170324615784,
+          "std_P_centered": 0.05835158980231331,
+          "std_Y_centered": 0.19169911402970813,
+          "bias_to_signal_ratio": 1.4852646722688025
+        },
+        "scgpt": {
+          "n_eval": 384,
+          "n_covered": 171,
+          "coverage_frac": 0.4453125,
+          "r_raw_covered": 0.6064620437159904,
+          "r_sys_covered": 0.1389338626725868,
+          "r_sys_diluted_full_test": 0.06186898572138631,
+          "r_sys_pred_centered_covered": 0.1808045843701665,
+          "corr_Pmean_mutr": 0.9271840867339569,
+          "norm_Pmean": 5.1415905068447225,
+          "norm_mutr": 5.742445368342756,
+          "norm_bias_Pmean_minus_mutr": 2.0209150878494357,
+          "bias_to_mutr_ratio": 0.35192587098702566,
+          "std_P_centered": 0.04794377880516138,
+          "std_Y_centered": 0.18768535906775585,
+          "bias_to_signal_ratio": 1.5964454999538928
+        }
+      },
+      "seed2": {
+        "gears": {
+          "n_eval": 384,
+          "n_covered": 384,
+          "coverage_frac": 1.0,
+          "r_raw_covered": 0.6098885802242583,
+          "r_sys_covered": 0.08574976521258093,
+          "r_sys_diluted_full_test": 0.08574976521258093,
+          "r_sys_pred_centered_covered": 0.1724154266064617,
+          "corr_Pmean_mutr": 0.9563899221367096,
+          "norm_Pmean": 6.5205813789858444,
+          "norm_mutr": 5.695950213021989,
+          "norm_bias_Pmean_minus_mutr": 1.836980106973361,
+          "bias_to_mutr_ratio": 0.32250634894484975,
+          "std_P_centered": 0.08241427408152169,
+          "std_Y_centered": 0.19579847689667512,
+          "bias_to_signal_ratio": 0.7984610409341928
+        },
+        "scgpt": {
+          "n_eval": 384,
+          "n_covered": 164,
+          "coverage_frac": 0.4270833333333333,
+          "r_raw_covered": 0.6290502302511435,
+          "r_sys_covered": 0.13438800159871064,
+          "r_sys_diluted_full_test": 0.05739487568278267,
+          "r_sys_pred_centered_covered": 0.217803996046239,
+          "corr_Pmean_mutr": 0.8995833815485749,
+          "norm_Pmean": 4.837802117777048,
+          "norm_mutr": 5.695950213021989,
+          "norm_bias_Pmean_minus_mutr": 2.8117371692571513,
+          "bias_to_mutr_ratio": 0.49363794698011987,
+          "std_P_centered": 0.05544855375455121,
+          "std_Y_centered": 0.1847017186683622,
+          "bias_to_signal_ratio": 1.8410030302499867
+        }
+      }
+    }
+  }
+}

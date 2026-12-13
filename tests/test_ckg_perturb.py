@@ -682,3 +682,49 @@ def test_hct116_end_to_end_synthetic(tmp_path, monkeypatch):
     assert set(rep["primary_contrasts"].keys()) == {f"H{i}" for i in range(1, 9)}
     assert set(rep["secondary_contrasts"].keys()) == {f"S{i}" for i in range(1, 6)}
     assert (tmp_path / "orion_prospective_hct116_per_pert.npz").exists()
+
+
+def test_hct116_registered_family_matches_contract():
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location(
+        "compile_confirmatory_results", REPO_ROOT / "scripts" / "compile_confirmatory_results.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    contract = json.loads((REPO_ROOT / "PROSPECTIVE_HCT116_CONTRACT.json").read_text())
+    alias = {
+        "mkl_go_edge_only_vi": "mkl_go_obo_true_vi",
+        "mkl_go_edge_only_vi_selfDO": "mkl_go_obo_true_vi_selfDO",
+        "KRR_PRESAGE_Full_40_plus_2blk_selfDO": "KRR_PRESAGE_F40_plus_CpxRest2Blk_selfDO",
+    }
+    dummy_specs = []
+    for item in contract["primary_contrasts"] + contract["secondary_contrasts"]:
+        ma = alias.get(item["model_a"], item["model_a"])
+        mb = alias.get(item["model_b"], item["model_b"])
+        dummy_specs.append((f"key_{item['id']}", ma, mb, item["metric"], item["stratum"], ["orion_hct116"], False))
+    prim_map, sec_map = mod.load_hct116_contract_families(dummy_specs)
+    assert set(prim_map.values()) == {f"H{i}" for i in range(1, 9)}
+    assert set(sec_map.values()) == {f"S{i}" for i in range(1, 6)}
+
+    master_p = REPO_ROOT / "results" / "confirmatory" / "master_confirmatory_stats.json"
+    if master_p.exists():
+        m = json.loads(master_p.read_text())
+        if "hct116_registered_h1_h8_map" in m:
+            assert set(m["hct116_registered_h1_h8_map"].values()) == {f"H{i}" for i in range(1, 9)}
+            assert set(m["hct116_registered_secondary_map"].values()) == {f"S{i}" for i in range(1, 6)}
+
+
+def test_table2_uses_explicit_asymmetric_ci_bounds():
+    for cand in (
+        REPO_ROOT / "results" / "paper_exports" / "gen_table2_ablations.tex",
+        REPO_ROOT.parent / "paper-ismb2027" / "gen_table2_ablations.tex",
+    ):
+        if cand.exists():
+            txt = cand.read_text()
+            assert "$\\pm$" not in txt, f"Symmetric +/- half-width found in {cand}"
+            assert "\\ccell{" in txt
+
+

@@ -40,9 +40,17 @@ ad469c852ba9b8b5489749c7987467687aa566598fc0706fd7232aa27edce27b  TxPert/data/gr
 #   - valence-labs/TxPert:      08d82eea86746b044cf7531f4ec8c5f60e1cb73f
 #   - mlbio-epfl/systema:       aaf5b5353993b48b78543f2f93b3e18ca65df515
 #
-# Prospective Single-Shot Holdout Dataset (arcinstitute/PIE_x_atlas_orion, Huang et al., 2025):
-#   - Expected array SHA256 digests from preprocessed/meta.json (verified at runtime by scripts/run_orion_prospective.py):
+# Prospective Single-Shot Holdout Datasets (arcinstitute/PIE_x_atlas_orion, Huang et al., 2025; Verma et al., 2026):
+#   - Expected array SHA256 digests from preprocessed/meta.json (verified at runtime by scripts/run_orion_prospective.py & run_hct116_prospective.py):
 #       delta_p.npy:    9cee676286d51c08e345de3b8e9680786a6095853bbea37c97ae3c6fa174a5fa
 #       ctrl_means.npy: 08aa13a9cbbd2012936123914c948b662c263d5a7844fe4c41d0c8d3f37c77b3
 #       ctx_ids.npy:    90ad5397492619cac657be7a916de3c95c0b51628c3e5d91cbbd281280a2f88a
 #       pert_ids.npy:   c6b28cf5551da18d25f83225c55037c08d586a2856aacf37b5a68c50a8246ee6
+#   - Bundled 5-fold HCT116 split (seed 20261212, n=8,987):
+#       b052cb85f784d0b792a759a05495525b2d4aba61f46d1ec346495ff12d8ec405  manifests/splits/orion_hct116_5fold.json
+#
+# Matched Single-Screen Official ArcInstitute/PIE Retraining (Verma et al., 2026):
+#   - Package: arc-pie (PyPI / https://github.com/ArcInstitute/pie)
+#   - HuggingFace arcinstitute/PIE_replogle_nadig_essential commit: d4b7b6bb
+#   - HuggingFace arcinstitute/PIE_sources commit:                  fb624a51
+

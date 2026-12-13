@@ -1,10 +1,11 @@
 # Data Acquisition and Benchmark Reproduction Guide
 
-All evaluation protocols follow [`CONFIRMATORY_CONTRACT.json`](../CONFIRMATORY_CONTRACT.json) (first and second exploratory scoring rounds on the five established Perturb-seq screens) and [`PROSPECTIVE_ORION_CONTRACT.json`](../PROSPECTIVE_ORION_CONTRACT.json) (pre-registered single-shot prospective holdout on the PIE 4,297-target X-Atlas/Orion HEK293T release, tagged `v1.2.0-pre-orion` before downloading Orion arrays). Verify contract integrity before running reproductions:
+All evaluation protocols follow [`CONFIRMATORY_CONTRACT.json`](../CONFIRMATORY_CONTRACT.json) (exploratory scoring rounds on the five established Perturb-seq screens), [`PROSPECTIVE_ORION_CONTRACT.json`](../PROSPECTIVE_ORION_CONTRACT.json) (pre-registered single-shot HEK293T holdout, $n=4{,}297$, tagged `v1.2.0-pre-orion`), and [`PROSPECTIVE_HCT116_CONTRACT.json`](../PROSPECTIVE_HCT116_CONTRACT.json) (pre-registered single-shot HCT116 holdout, $n=8{,}987$, 609 complex-partnered targets across 94 full-graph clusters, tagged `v1.3.0-pre-hct116`). Verify contract integrity before running reproductions:
 
 ```bash
 sha256sum -c CONFIRMATORY_CONTRACT.sha256
 sha256sum -c PROSPECTIVE_ORION_CONTRACT.sha256
+sha256sum -c PROSPECTIVE_HCT116_CONTRACT.sha256
 ```
 
 ---
@@ -55,7 +56,7 @@ $CKG_EXTERNAL_DIR/
 
 ## 2. Public Data Sources, Versions, and Exact Reconstruction
 
-Exact SHA256 digests of every input file and pinned upstream repository commits are recorded in [`docs/INPUT_MANIFEST.sha256`](INPUT_MANIFEST.sha256), and all seven split definitions (`replogle_{k562,rpe1}_essential_seed{1,2}.json`, `nadig_{hepg2,jurkat}_contract.json`, `orion_hek293t_5fold.json`) are bundled under [`manifests/splits/`](../manifests/splits/).
+Exact SHA256 digests of every input file and pinned upstream repository commits are recorded in [`docs/INPUT_MANIFEST.sha256`](INPUT_MANIFEST.sha256), and all eight split definitions (`replogle_{k562,rpe1}_essential_seed{1,2}.json`, `nadig_{hepg2,jurkat}_contract.json`, `orion_hek293t_5fold.json`, `orion_hct116_5fold.json`) are bundled under [`manifests/splits/`](../manifests/splits/).
 
 1. **GO-Plus OWL releases (ELK-classified JSON):**
    - Official Gene Ontology releases: `https://release.geneontology.org/2025-10-10/ontology/extensions/go-plus.owl` and `https://release.geneontology.org/2023-11-15/ontology/extensions/go-plus.owl`, classified with ROBOT (`robot reason --reasoner ELK --input go-plus.owl convert --format json --output go-plus-*-elk.json`).
@@ -78,32 +79,34 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
      uv run python scripts/prepare_pseudobulk.py --mode nadig --h5ad hepg2_raw.h5ad --out $CKG_DATA_ROOT/nadig/hepg2/pseudobulk.npz
      ```
      Copy `manifests/splits/nadig_{hepg2,jurkat}_contract.json` to `$CKG_DATA_ROOT/nadig/{hepg2,jurkat}/contract.json`.
-6. **X-Atlas/Orion HEK293T (Huang et al., 2025, `doi:10.1101/2025.06.11.659105`):**
-   - Preprocessed arrays (`meta.json`, `ctrl_means.npy`, `ctx_ids.npy`, `pert_ids.npy`, `delta_p.npy`) from HuggingFace `https://huggingface.co/datasets/arcinstitute/PIE_x_atlas_orion` (`preprocessed/`), SHA256 digests verified automatically by `scripts/run_orion_prospective.py` and pinned in `INPUT_MANIFEST.sha256`.
+6. **X-Atlas/Orion HEK293T and HCT116 (Huang et al., 2025, `doi:10.1101/2025.06.11.659105`; Verma et al., 2026):**
+   - Preprocessed arrays (`meta.json`, `ctrl_means.npy`, `ctx_ids.npy`, `pert_ids.npy`, `delta_p.npy`) from HuggingFace `https://huggingface.co/datasets/arcinstitute/PIE_x_atlas_orion` (`preprocessed/`), SHA256 digests verified automatically by `scripts/run_orion_prospective.py` and `scripts/run_hct116_prospective.py`.
+   - **Upstream PIE knockdown selection rule (`ArcInstitute/pie` `configs/process.yaml`, `knockdown.py`, ported from `cell-load 0.10.4`):** mean residual target expression `< 0.30` of non-targeting control, per-cell residual `< 0.50`, `>= 30` surviving cells, `>= 5.0` CPM. No further outcome filtering is applied by our runners.
 7. **Published Neural and Multi-Source Resources:**
+   - **Official `ArcInstitute/PIE` (`arc-pie`, Verma et al., 2026):** Pinned `PIE_replogle_nadig_essential@d4b7b6bb` and `PIE_sources@fb624a51` retrained from scratch on matched single-screen splits (zero cross-cell-line or Orion exposure) and compared against matched kernels via `scripts/eval_pie_matched.py`.
+   - **Official `Genentech/PRESAGE`:** Official 40 gene-embedding bundle on Zenodo (`https://zenodo.org/records/15587986`, repo `https://github.com/Genentech/PRESAGE` commit `2c7b231c`), validated directly via unmodified `train_presage.py` (`scripts/run_official_presage_parity.py`).
    - **TxPert & STRING v11.5:** `https://github.com/valence-labs/TxPert` (commit `08d82eea`, `go_top_50.csv` and `data/graphs/string/v11.5.parquet`, SHA256 pinned in `INPUT_MANIFEST.sha256`).
-   - **PRESAGE:** Official 40 gene-embedding bundle on Zenodo (`https://zenodo.org/records/15587986`, repo `https://github.com/Genentech/PRESAGE` commit `2c7b231c`).
    - **PertAdapt & GB.Cell-3M:** `https://github.com/BaiDing1234/PertAdapt` (commit `63882d60`) and HuggingFace `https://huggingface.co/genbio-ai/GB.Cell-3M`.
-   - **Frozen GEARS & scGPT predictions:** Precomputed split-aligned pseudobulk prediction matrices archived from our earlier GEARS/scGPT runs on Replogle K562 and RPE1 essential seeds 1 and 2, evaluated via `scripts/eval_frozen_gears_scgpt.py`. Their per-perturbation metric arrays (`gears_scgpt_confirmatory_*_per_pert.npz`) are included in the public GitHub Release asset; original single-cell GEARS/scGPT training scripts are not part of this repository.
+   - **Archived GEARS & scGPT predictions:** Precomputed split-aligned pseudobulk prediction matrices from Ahlmann-Eltze et al. `run_gears.py` (`gears==0.1.2`, 20 epochs) and `run_scgpt.py` on Replogle K562 and RPE1 essential seeds 1 and 2, evaluated via `scripts/eval_frozen_gears_scgpt.py` and diagnosed for mean-shift bias via `scripts/diagnose_gears_rpe1.py`. Their per-perturbation metric arrays are included in the public GitHub Release asset.
 
 ---
 
 ## 3. Clean-Clone Table & Figure Reproduction (Using Release Metric Archive)
 
-Per-perturbation metric archives (`results/confirmatory/*_per_pert.npz`, ~93 MB uncompressed) are published as a GitHub Release asset (`per_pert_metrics_v1.2.2.tar.gz`) alongside the tagged release so any clean clone can independently verify every table, figure, bootstrap CI, and permutation $p$-value without retraining GPU models:
+Per-perturbation metric archives (`results/confirmatory/*_per_pert.npz`) are published as a GitHub Release asset (`per_pert_metrics_v1.3.0.tar.gz`) alongside the tagged release so any clean clone can independently verify every table, figure, bootstrap CI, and permutation $p$-value without retraining GPU models:
 
 ```bash
 # Download and extract per-perturbation metric archives from the GitHub Release
-curl -L -o per_pert_metrics_v1.2.2.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.2.2/per_pert_metrics_v1.2.2.tar.gz
-tar -xzf per_pert_metrics_v1.2.2.tar.gz -C results/confirmatory/
+curl -L -o per_pert_metrics_v1.3.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.3.0/per_pert_metrics_v1.3.0.tar.gz
+tar -xzf per_pert_metrics_v1.3.0.tar.gz -C results/confirmatory/
 
 # Recompile all statistics, component-clustered intervals, LaTeX tables, and vector PDF figures
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 ```
 
-Large float16 raw prediction arrays (`*_predictions.npz`, ~2.1 GB total) exceed GitHub file limits and will be archived on Zenodo prior to camera-ready release.
+Large float16 raw prediction arrays (`*_predictions.npz`, ~2.6 GB total) exceed GitHub file limits and will be archived on Zenodo prior to camera-ready release.
 
 ---
 
