@@ -571,8 +571,19 @@ def merge_folds(fold_cache_dir: Path, pert_genes: List[str], readout_top: List[s
     np.savez_compressed(out_npz, **npz_payload)
     np.savez_compressed(out_pred, **pred_payload)
 
+    import subprocess as _sp
+    try:
+        git_sha = _sp.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(PKG_DIR), text=True).strip()
+    except Exception:
+        git_sha = "unknown"
     report = {
         "contract_version": contract["contract_version"],
+        "provenance": {
+            "contract_tag": "v1.3.0-pre-hct116",
+            "executed_commit": git_sha,
+            "post_tag_bugfix_commits": ["3363822", "b2731d6"],
+            "archived_logs_dir": "docs/hct116_run_logs",
+        },
         "dataset": "orion_hct116",
         "n_obs": len(eval_genes_all),
         "n_has_cpx": int(has_cpx_arr.sum()),

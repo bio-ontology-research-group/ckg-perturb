@@ -38,6 +38,7 @@ from ckg_perturb.config import get_paths
 from ckg_perturb.metrics import (
     evaluate_predictions,
     holm_bonferroni,
+    mean_orth_pearson_rows,
     paired_gene_bootstrap,
     paired_gene_signflip_p,
     summarize_metrics,
@@ -50,11 +51,13 @@ from ckg_perturb.models import (
     compute_complex_component_ids,
     idf_cosine_kernel,
     krr_fit_predict,
+    optimize_mkl_dm_orth,
     optimize_mkl_mse,
+    predict_dm_orth,
     select_single_alpha_mse,
     version_invariant_kernel_loo,
 )
-from ckg_perturb.ontology import CKG_V1_BLOCKS, OntologyCKG
+from ckg_perturb.ontology import CKG_V1_BLOCKS, OWL_RO_5BLOCKS, OntologyCKG
 from scripts.run_fusion_controls import _load_presage_kernels
 from scripts.run_orion_prospective import EXPERIMENTAL_5_FILES, fit_block_vi_fold
 from scripts.run_presage_reweight_controls import PRESAGE_TIERS, TIER_NAMES
@@ -63,7 +66,7 @@ from scripts.run_supplementary_controls import KNOWLEDGE_35_FILES
 PATHS = get_paths()
 OUT_DIR = PATHS.results_dir / "confirmatory"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
-METRIC_KEYS = ("r_delta", "r_sys", "r_sys20", "l2", "centroid_acc", "retrieval", "top20_mse")
+METRIC_KEYS = ("r_delta", "r_sys", "r_sys_orth", "r_sys20", "l2", "centroid_acc", "retrieval", "top20_mse")
 
 CTX_META = {
     "k562": ("replogle_k562_essential", "2025", None),
@@ -98,6 +101,7 @@ def eval_context(
     splits_root: Path,
     runs_root: Path,
     ckg_cache: Dict[str, OntologyCKG],
+    split_mode: str = "train_plus_val",
 ) -> Tuple[Dict, Dict[str, np.ndarray]]:
     t0 = time.time()
     ds_name, go_ver, gaf_cut = CTX_META[ctx]
@@ -122,13 +126,18 @@ def eval_context(
     top_idx = np.argsort(ctrl_vec)[::-1][:1000]
     readout_top = [genes_all[i] for i in top_idx]
 
-    # Exact train+val and test splits used by official PIE training
+    # Exact splits used by official PIE training (train+val vs train-only kernel parity control)
     sp_dir = splits_root / ctx
     key = f"replogle.{ctx}"
     trn_g = json.loads((sp_dir / "train.json").read_text())[key]
     val_g = json.loads((sp_dir / "val.json").read_text())[key]
     te_g = json.loads((sp_dir / "test.json").read_text())[key]
-    tr_genes = sorted(set(trn_g) | set(val_g))
+    if split_mode == "train_only":
+        tr_genes = sorted(set(trn_g))
+    elif split_mode == "train_plus_val":
+        tr_genes = sorted(set(trn_g) | set(val_g))
+    else:
+        raise ValueError(f"Unknown split_mode: {split_mode}")
     te_genes = list(te_g)
     assert not (set(tr_genes) & set(te_genes))
 
@@ -165,6 +174,7 @@ def eval_context(
 
     def record(name: str, pred: np.ndarray) -> None:
         m = evaluate_predictions(pred, D_te_top, tr_mean)
+        m["r_sys_orth"] = mean_orth_pearson_rows(pred, D_te_top, tr_mean)
         metrics_by_model[name] = m
         summary[name] = {
             "all": summarize_metrics(m),
@@ -172,8 +182,9 @@ def eval_context(
             "no_cpx": summarize_metrics(m, no_cpx),
         }
 
-    # 1. Constant train mean
+    # 1. Target-independent baselines: constant train mean and no-change (p = 0)
     record("train_mean", np.tile(tr_mean, (len(te_genes), 1)))
+    record("no_change", np.zeros_like(D_te_top))
 
     # 2. Official retrained PIE (best_auprc checkpoint)
     pq_path = runs_root / f"matched_{ctx}" / "eval" / "test" / "predictions_best_auprc.parquet"
@@ -195,6 +206,11 @@ def eval_context(
 
     needed = list(CKG_V1_BLOCKS) + ["flat_non_cpx_goplus"]
     K_vi_full, K_vi_folds = fit_block_vi_fold(all_g, blks, needed, D_tr_full, inner_splits, use_vi=True)
+    K_idf_full, K_idf_folds = fit_block_vi_fold(all_g, blks, ["complex", "flat_non_cpx_goplus"], D_tr_full, inner_splits, use_vi=False)
+
+    w2_idf, a2_idf = optimize_mkl_mse(inner_splits, K_idf_folds, D_tr_top, ["complex", "flat_non_cpx_goplus"])
+    K2_idf = combine_kernels(K_idf_full, w2_idf)
+    record("cpx_vs_rest_2block_idf_selfDO", with_do(krr_fit_predict(K2_idf[:n_tr, :n_tr], K2_idf[n_tr:, :n_tr], D_tr_top, a2_idf)))
 
     w2, a2 = optimize_mkl_mse(inner_splits, K_vi_folds, D_tr_top, ["complex", "flat_non_cpx_goplus"])
     K2 = combine_kernels(K_vi_full, w2)
@@ -204,7 +220,7 @@ def eval_context(
     K7 = combine_kernels(K_vi_full, w7)
     record("ckg_pert", with_do(krr_fit_predict(K7[:n_tr, :n_tr], K7[n_tr:, :n_tr], D_tr_top, a7)))
 
-    # 4. Matched PRESAGE F40, F40 Tier-MKL, and F40 Tier-MKL + Complex Portal
+    # 4. Matched PRESAGE F40, F40 Tier-MKL, and F40 Tier-MKL + Complex Portal (IDF core + VI extension)
     K_f40 = _load_presage_kernels(all_g, KNOWLEDGE_35_FILES + EXPERIMENTAL_5_FILES)
     f40_folds = [{"k": (K_f40[np.ix_(itr, itr)], K_f40[np.ix_(iva, itr)], np.ones(len(itr)), np.ones(len(iva)))} for itr, iva in inner_splits]
     a_f40 = select_single_alpha_mse(inner_splits, f40_folds, D_tr_top, "k")
@@ -212,12 +228,14 @@ def eval_context(
 
     Kt_full = {t: _load_presage_kernels(all_g, fl) for t, fl in PRESAGE_TIERS.items()}
     Kt_full["complex"] = K_vi_full["complex"]
+    Kt_full["complex_idf"] = K_idf_full["complex"]
     Kt_full["flat_non_cpx"] = K_vi_full["flat_non_cpx_goplus"]
     tier_folds = []
     for k_i, (itr, iva) in enumerate(inner_splits):
         ones_tr, ones_va = np.ones(len(itr)), np.ones(len(iva))
         fk = {t: (Kt_full[t][np.ix_(itr, itr)], Kt_full[t][np.ix_(iva, itr)], ones_tr, ones_va) for t in TIER_NAMES}
         fk["complex"] = K_vi_folds[k_i]["complex"]
+        fk["complex_idf"] = K_idf_folds[k_i]["complex"]
         fk["flat_non_cpx"] = K_vi_folds[k_i]["flat_non_cpx_goplus"]
         tier_folds.append(fk)
 
@@ -229,19 +247,48 @@ def eval_context(
     Ktc = combine_kernels(Kt_full, wtc)
     record("KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", with_do(krr_fit_predict(Ktc[:n_tr, :n_tr], Ktc[n_tr:, :n_tr], D_tr_top, atc)))
 
-    # Paired contrasts against official retrained PIE (+shift)
+    wtci, atci = optimize_mkl_mse(inner_splits, tier_folds, D_tr_top, TIER_NAMES + ["complex_idf"])
+    Ktci = combine_kernels(Kt_full, wtci)
+    record("KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", with_do(krr_fit_predict(Ktci[:n_tr, :n_tr], Ktci[n_tr:, :n_tr], D_tr_top, atci)))
+
+    # 5. OWL-RO 5-block + DM-OrthMKL (standalone CKG-Orth & multi-source Tier-MKL + CKG-Orth)
+    owl_blks = ckg.extract_owl_ro_blocks(all_g)
+    K_owl_full, K_owl_folds = fit_block_vi_fold(all_g, owl_blks, list(OWL_RO_5BLOCKS), D_tr_full, inner_splits, use_vi=False)
+    fit_od = optimize_mkl_dm_orth(inner_splits, K_owl_folds, D_tr_top, list(OWL_RO_5BLOCKS))
+    record("owl_ro_5blk_dmorth_selfDO", with_do(predict_dm_orth(K_owl_full, n_tr, D_tr_top, fit_od)))
+
+    Kt_full["owl_cpx_br"] = K_owl_full["owl_go_cpx_bridged"]
+    for k_i in range(len(inner_splits)):
+        tier_folds[k_i]["owl_cpx_br"] = K_owl_folds[k_i]["owl_go_cpx_bridged"]
+    fit_tmco = optimize_mkl_dm_orth(
+        inner_splits, tier_folds, D_tr_top, list(TIER_NAMES) + ["complex_idf", "owl_cpx_br"], init_block=TIER_NAMES[0]
+    )
+    record("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", with_do(predict_dm_orth(Kt_full, n_tr, D_tr_top, fit_tmco)))
+
+    # Paired contrasts against official retrained PIE (+shift) under BOTH r_sys and r_sys_orth
     contrast_defs = [
-        ("2blk_vs_PIE", "cpx_vs_rest_2block_vi_selfDO", "PIE_official_retrained_selfDO", "all"),
-        ("2blk_vs_PIE_hasCPX", "cpx_vs_rest_2block_vi_selfDO", "PIE_official_retrained_selfDO", "has_cpx"),
-        ("2blk_vs_PIE_noCPX", "cpx_vs_rest_2block_vi_selfDO", "PIE_official_retrained_selfDO", "no_cpx"),
-        ("TierMKLCpx_vs_PIE", "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "PIE_official_retrained_selfDO", "all"),
-        ("TierMKLCpx_vs_PIE_raw", "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "PIE_official_retrained", "all"),
-        ("TierMKLCpx_vs_TierMKL", "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "KRR_PRESAGE_F40_TierMKL_selfDO", "all"),
+        ("2blk_vs_PIE", "cpx_vs_rest_2block_vi_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys"),
+        ("2blk_vs_PIE_hasCPX", "cpx_vs_rest_2block_vi_selfDO", "PIE_official_retrained_selfDO", "has_cpx", "r_sys"),
+        ("2blk_vs_PIE_noCPX", "cpx_vs_rest_2block_vi_selfDO", "PIE_official_retrained_selfDO", "no_cpx", "r_sys"),
+        ("TierMKLCpx_vs_PIE", "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys"),
+        ("TierMKLCpx_vs_PIE_raw", "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "PIE_official_retrained", "all", "r_sys"),
+        ("TierMKLCpx_vs_TierMKL", "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "KRR_PRESAGE_F40_TierMKL_selfDO", "all", "r_sys"),
+        ("2blkIDF_vs_PIE", "cpx_vs_rest_2block_idf_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys"),
+        ("TierMKLCpxIDF_vs_PIE", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys"),
+        ("TierMKLCpxIDF_vs_TierMKL", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "KRR_PRESAGE_F40_TierMKL_selfDO", "all", "r_sys"),
+        ("2blkIDF_vs_PIE_orth", "cpx_vs_rest_2block_idf_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys_orth"),
+        ("TierMKLCpxIDF_vs_PIE_orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys_orth"),
+        ("TierMKLCpxIDF_vs_TierMKL_orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "KRR_PRESAGE_F40_TierMKL_selfDO", "all", "r_sys_orth"),
+        ("CKGOrth_vs_PIE_orth", "owl_ro_5blk_dmorth_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys_orth"),
+        ("CKGOrth_vs_2blkIDF_orth", "owl_ro_5blk_dmorth_selfDO", "cpx_vs_rest_2block_idf_selfDO", "all", "r_sys_orth"),
+        ("TierMKL_CKGOrth_vs_PIE_orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "PIE_official_retrained_selfDO", "all", "r_sys_orth"),
+        ("TierMKL_CKGOrth_vs_TierMKL_orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "KRR_PRESAGE_F40_TierMKL_selfDO", "all", "r_sys_orth"),
+        ("TierMKL_CKGOrth_vs_TierMKLCpxIDF_orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "all", "r_sys_orth"),
     ]
     contrasts = {}
-    for idx, (cid, ma, mb, st) in enumerate(contrast_defs):
-        va = metrics_by_model[ma]["r_sys"]
-        vb = metrics_by_model[mb]["r_sys"]
+    for idx, (cid, ma, mb, st, mkey) in enumerate(contrast_defs):
+        va = metrics_by_model[ma][mkey]
+        vb = metrics_by_model[mb][mkey]
         mask = has_cpx if st == "has_cpx" else (no_cpx if st == "no_cpx" else np.ones(len(va), dtype=bool))
         a_s, b_s = va[mask], vb[mask]
         c_s = [comp_ids[i] for i in range(len(comp_ids)) if mask[i]]
@@ -251,6 +298,7 @@ def eval_context(
             "model_a": ma,
             "model_b": mb,
             "stratum": st,
+            "metric": mkey,
             "n_obs": int(mask.sum()),
             "n_clusters": len(set(c_s)),
             "delta": float(b_res["delta"]),
@@ -300,26 +348,34 @@ def main() -> None:
     ap.add_argument("--splits-root", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/splits"))
     ap.add_argument("--runs-root", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/runs_matched"))
     ap.add_argument("--contexts", nargs="+", default=["k562", "rpe1", "hepg2", "jurkat"])
+    ap.add_argument("--split-mode", choices=("train_plus_val", "train_only"), default="train_plus_val")
     args = ap.parse_args()
 
     ckg_cache: Dict[str, OntologyCKG] = {}
     all_res: Dict[str, Dict] = {}
     all_npz: Dict[str, np.ndarray] = {}
     for ctx in args.contexts:
-        res, npz = eval_context(ctx, args.prep_dir, args.splits_root, args.runs_root, ckg_cache)
+        res, npz = eval_context(ctx, args.prep_dir, args.splits_root, args.runs_root, ckg_cache, split_mode=args.split_mode)
         all_res[ctx] = res
         all_npz.update(npz)
 
     # Across-screen Holm-Bonferroni per contrast key
-    for cid in ("2blk_vs_PIE", "2blk_vs_PIE_hasCPX", "2blk_vs_PIE_noCPX", "TierMKLCpx_vs_PIE", "TierMKLCpx_vs_PIE_raw", "TierMKLCpx_vs_TierMKL"):
+    all_cids = list(next(iter(all_res.values()))["contrasts"].keys())
+    for cid in all_cids:
         ctxs = [c for c in args.contexts if cid in all_res[c]["contrasts"]]
         adj = holm_bonferroni([all_res[c]["contrasts"][cid]["p_raw"] for c in ctxs])
         for c, ph in zip(ctxs, adj):
             all_res[c]["contrasts"][cid]["p_holm"] = float(ph)
 
-    out_json = OUT_DIR / "pie_matched_comparison.json"
-    out_npz = OUT_DIR / "pie_matched_comparison_per_pert.npz"
-    out_json.write_text(json.dumps({"pie_package": "arc-pie (Verma et al., 2026)", "contexts": all_res}, indent=2))
+    suffix = "_trainonly" if args.split_mode == "train_only" else ""
+    out_json = OUT_DIR / f"pie_matched_comparison{suffix}.json"
+    out_npz = OUT_DIR / f"pie_matched_comparison{suffix}_per_pert.npz"
+    out_json.write_text(
+        json.dumps(
+            {"pie_package": "arc-pie (Verma et al., 2026)", "split_mode": args.split_mode, "contexts": all_res},
+            indent=2,
+        )
+    )
     np.savez_compressed(out_npz, **all_npz)
     print(f"Saved {out_json} and {out_npz}", flush=True)
 

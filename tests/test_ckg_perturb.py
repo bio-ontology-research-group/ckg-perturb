@@ -728,3 +728,116 @@ def test_table2_uses_explicit_asymmetric_ci_bounds():
             assert "\\ccell{" in txt
 
 
+def test_mean_orth_and_prediction_centered_null_invariants():
+    from ckg_perturb.metrics import mean_orth_pearson_rows, prediction_centered_pearson_rows
+
+    rng = np.random.default_rng(20261213)
+    n, g = 40, 200
+    mu = rng.normal(loc=0.1, scale=0.4, size=(g,))
+    obs = rng.normal(scale=0.3, size=(n, g)) + 0.5 * mu[None, :]
+    fold_ids = np.repeat(np.arange(4), n // 4)
+
+    # Every shrunken or shifted multiple of train_mean (including no-change a=0 and train_mean a=1)
+    # must score identically 0.0 under mean_orth_pearson_rows.
+    for a in (0.0, 0.25, 0.5, 1.0, 1.5, -0.3):
+        pred = np.broadcast_to((a * mu + 0.7)[None, :], (n, g)).copy()
+        r_orth = mean_orth_pearson_rows(pred, obs, mu)
+        assert np.allclose(r_orth, 0.0, atol=1e-12), f"Failed for scale {a}: max={np.abs(r_orth).max()}"
+
+    # Pure signal orthogonal to mu recovers exact correlation 1.0
+    mc = mu - mu.mean()
+    sig = rng.normal(size=(n, g))
+    sig = sig - sig.mean(axis=1, keepdims=True)
+    sig = sig - ((sig * mc).sum(axis=1, keepdims=True) / (mc * mc).sum()) * mc[None, :]
+    obs_orth = mu[None, :] + sig
+    pred_orth = 0.2 * mu[None, :] + 3.0 * sig
+    assert np.allclose(mean_orth_pearson_rows(pred_orth, obs_orth, mu), 1.0, atol=1e-10)
+
+    # Any fold-constant vector (even NOT aligned with train_mean) scores identically 0.0 under prediction_centered_pearson_rows
+    const_fold_pred = np.zeros((n, g), dtype=np.float64)
+    for fid in range(4):
+        const_fold_pred[fold_ids == fid] = rng.normal(size=(1, g))
+    r_pc = prediction_centered_pearson_rows(const_fold_pred, obs, mu, fold_ids=fold_ids)
+    assert np.allclose(r_pc, 0.0, atol=1e-12)
+
+
+def test_dm_orth_zero_shrinkage_inflation_and_unannotated_zero():
+    from ckg_perturb.models import (
+        combine_kernels,
+        krr_fit_predict,
+        optimize_mkl_dm_orth,
+        predict_dm_orth,
+        project_mean_decomp,
+    )
+
+    rng = np.random.default_rng(20261213)
+    n_tr, n_te, g = 36, 12, 80
+    n_all = n_tr + n_te
+    # Construct two synthetic PSD kernels; last 3 test rows are completely unannotated (zero similarity)
+    F1 = rng.normal(size=(n_all, 10))
+    F2 = rng.normal(size=(n_all, 10))
+    F1[-3:] = 0.0
+    F2[-3:] = 0.0
+    K1 = (F1 @ F1.T) / 10.0
+    K2 = (F2 @ F2.T) / 10.0
+    K_full = {"b1": K1, "b2": K2}
+
+    mu_true = rng.normal(loc=0.2, scale=0.5, size=(g,))
+    Y_tr = mu_true[None, :] + (F1[:n_tr] @ rng.normal(size=(10, g))) * 0.2 + rng.normal(scale=0.05, size=(n_tr, g))
+    # Give 3 training rows 10x larger magnitude to test norm tempering
+    Y_tr[:3] = mu_true[None, :] + 10.0 * (Y_tr[:3] - mu_true[None, :])
+
+    inner_splits = [
+        (np.setdiff1d(np.arange(n_tr), np.arange(k * 12, (k + 1) * 12)), np.arange(k * 12, (k + 1) * 12))
+        for k in range(3)
+    ]
+    fold_Ks = []
+    for itr, iva in inner_splits:
+        ones_tr, ones_va = np.ones(len(itr)), np.ones(len(iva))
+        fold_Ks.append({
+            "b1": (K1[np.ix_(itr, itr)], K1[np.ix_(iva, itr)], ones_tr, ones_va),
+            "b2": (K2[np.ix_(itr, itr)], K2[np.ix_(iva, itr)], ones_tr, ones_va),
+        })
+
+    fit = optimize_mkl_dm_orth(inner_splits, fold_Ks, Y_tr, ["b1", "b2"])
+    P_dm = predict_dm_orth(K_full, n_tr, Y_tr, fit)
+
+    # Exact MSE parallel component guarantee: <P_dm - mu_tr, u_hat> == <P_mse - mu_tr, u_hat>
+    mu_tr = Y_tr.mean(axis=0)
+    K_dir = combine_kernels(K_full, fit["w_dir"])
+    P_mse = krr_fit_predict(K_dir[:n_tr, :n_tr], K_dir[n_tr:, :n_tr], Y_tr, fit["alpha_mse"])
+    P_dm_orth, a_dm, rb_dm, _ = project_mean_decomp(P_dm, mu_tr)
+    _, a_mse, rb_mse, _ = project_mean_decomp(P_mse, mu_tr)
+    assert np.allclose(a_dm, a_mse, atol=1e-10)
+    assert np.allclose(rb_dm, rb_mse, atol=1e-10)
+
+    # Unannotated test rows (K_te = 0) must have identically zero orthogonal component
+    assert np.allclose(P_dm_orth[-3:], 0.0, atol=1e-12)
+
+
+def test_owl_ro_block_extraction():
+    from ckg_perturb.ontology import CPX_ROOT_GO, OWL_RO_5BLOCKS, OntologyCKG, REL_ASSEMBLY_OF
+
+    ckg = OntologyCKG()
+    ckg.isa_go["GO:0015934"].add(CPX_ROOT_GO)
+    ckg.isa_go["GO:0022625"].add("GO:0015934")
+    ckg.ldefs["GO:0000027"].append((REL_ASSEMBLY_OF, "GO:0015934", ("GO:0022607",)))
+    ckg.gene_go_direct["RPL5"].add("GO:0022625")
+    ckg.gene_gaf_partof["RPL5"].add("GO:0022625")
+    ckg.gene_go_direct["BOP1"].add("GO:0000027")
+    ckg.gene_gaf_bp["BOP1"].add("GO:0000027")
+    ckg.gene_gaf_loc["BOP1"].add("GO:0005730")
+
+    cpx_cls = ckg.owl_protein_complex_classes()
+    assert "GO:0015934" in cpx_cls and "GO:0022625" in cpx_cls and CPX_ROOT_GO not in cpx_cls
+    blks = ckg.extract_owl_ro_blocks(["RPL5", "BOP1"])
+    assert set(OWL_RO_5BLOCKS).issubset(blks.keys())
+    # BOP1 (assembly factor) must bridge into GO:0015934 inside owl_go_cpx_bridged, matching RPL5's complex ancestor!
+    assert "GO:0015934" in blks["owl_go_cpx_bridged"]["BOP1"]
+    assert "GO:0015934" in blks["owl_go_cpx_bridged"]["RPL5"]
+    assert "GO:0015934" not in blks["owl_go_cpx"]["BOP1"]
+    assert "GO:0005730" in blks["gaf_loc"]["BOP1"]
+
+
+
+

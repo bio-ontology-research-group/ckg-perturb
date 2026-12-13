@@ -83,7 +83,7 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
    - Preprocessed arrays (`meta.json`, `ctrl_means.npy`, `ctx_ids.npy`, `pert_ids.npy`, `delta_p.npy`) from HuggingFace `https://huggingface.co/datasets/arcinstitute/PIE_x_atlas_orion` (`preprocessed/`), SHA256 digests verified automatically by `scripts/run_orion_prospective.py` and `scripts/run_hct116_prospective.py`.
    - **Upstream PIE knockdown selection rule (`ArcInstitute/pie` `configs/process.yaml`, `knockdown.py`, ported from `cell-load 0.10.4`):** mean residual target expression `< 0.30` of non-targeting control, per-cell residual `< 0.50`, `>= 30` surviving cells, `>= 5.0` CPM. No further outcome filtering is applied by our runners.
 7. **Published Neural and Multi-Source Resources:**
-   - **Official `ArcInstitute/PIE` (`arc-pie`, Verma et al., 2026):** Pinned `PIE_replogle_nadig_essential@d4b7b6bb` and `PIE_sources@fb624a51` retrained from scratch on matched single-screen splits (zero cross-cell-line or Orion exposure) and compared against matched kernels via `scripts/eval_pie_matched.py`.
+   - **Official `ArcInstitute/PIE` (`arc-pie`, Verma et al., 2026):** Pinned `PIE_replogle_nadig_essential@d4b7b6bb` and `PIE_sources@fb624a51` retrained from scratch on matched single-screen splits (zero cross-cell-line or Orion exposure; exact script `scripts/pie_retrain_4cl.sbatch`, split manifests `manifests/splits/pie_single_screen/`, and Hydra configs `docs/pie_run_configs/`) and compared against kernels trained on strictly identical 85% `train-only` rows via `scripts/eval_pie_matched.py --train-only`.
    - **Official `Genentech/PRESAGE`:** Official 40 gene-embedding bundle on Zenodo (`https://zenodo.org/records/15587986`, repo `https://github.com/Genentech/PRESAGE` commit `2c7b231c`), validated directly via unmodified `train_presage.py` (`scripts/run_official_presage_parity.py`).
    - **TxPert & STRING v11.5:** `https://github.com/valence-labs/TxPert` (commit `08d82eea`, `go_top_50.csv` and `data/graphs/string/v11.5.parquet`, SHA256 pinned in `INPUT_MANIFEST.sha256`).
    - **PertAdapt & GB.Cell-3M:** `https://github.com/BaiDing1234/PertAdapt` (commit `63882d60`) and HuggingFace `https://huggingface.co/genbio-ai/GB.Cell-3M`.
@@ -93,20 +93,24 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
 
 ## 3. Clean-Clone Table & Figure Reproduction (Using Release Metric Archive)
 
-Per-perturbation metric archives (`results/confirmatory/*_per_pert.npz`) are published as a GitHub Release asset (`per_pert_metrics_v1.3.0.tar.gz`) alongside the tagged release so any clean clone can independently verify every table, figure, bootstrap CI, and permutation $p$-value without retraining GPU models:
+Per-perturbation metric archives (`results/confirmatory/*_per_pert.npz`) and full HCT116 float16 predictions (`orion_prospective_hct116_predictions.npz`, 515 MB) are published as GitHub Release assets alongside tag `v1.4.0` so any clean clone can independently verify every table, figure, endpoint audit, bootstrap CI, and permutation $p$-value without retraining GPU models:
 
 ```bash
 # Download and extract per-perturbation metric archives from the GitHub Release
-curl -L -o per_pert_metrics_v1.3.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.3.0/per_pert_metrics_v1.3.0.tar.gz
-tar -xzf per_pert_metrics_v1.3.0.tar.gz -C results/confirmatory/
+curl -L -o per_pert_metrics_v1.4.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.4.0/per_pert_metrics_v1.4.0.tar.gz
+tar -xzf per_pert_metrics_v1.4.0.tar.gz -C results/confirmatory/
+
+# Optional: download full HCT116 predictions (515 MB) to re-run scripts/run_endpoint_audit.py directly
+curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.4.0/orion_prospective_hct116_predictions.npz
 
 # Recompile all statistics, component-clustered intervals, LaTeX tables, and vector PDF figures
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 ```
 
-Large float16 raw prediction arrays (`*_predictions.npz`, ~2.6 GB total) exceed GitHub file limits and will be archived on Zenodo prior to camera-ready release.
+Remaining float16 raw prediction arrays across the five exploratory screens and HEK293T (~2.1 GB) will be archived on Zenodo prior to camera-ready release.
 
 ---
 
@@ -151,11 +155,17 @@ uv run python scripts/run_fusion_controls.py --orion-dir "$CKG_DATA_ROOT/orion/p
 uv run python scripts/run_presage_reweight_controls.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 ```
 
-### 5.4 Prospective Single-Shot 2025 X-Atlas/Orion HEK293T Holdout (CPU)
+### 5.4 Prospective Single-Shot X-Atlas/Orion Holdouts, Unified IDF Core, Endpoint Audit, and `OWL-RO` / `DM-OrthMKL` (CPU)
 
 ```bash
 OPENBLAS_NUM_THREADS=16 OMP_NUM_THREADS=16 \
 uv run python scripts/run_orion_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_hct116_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_idf_core_models.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_endpoint_audit.py
+for ds in replogle_k562_essential replogle_rpe1_essential nadig_hepg2 nadig_jurkat replogle_k562_gwps replogle_k562_gwps_cpx_ood orion_hek293t orion_hct116; do
+    uv run python scripts/run_owl_dmorth_confirmatory.py --dataset "$ds" --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+done
 ```
 
 ### 5.5 Frozen GEARS and scGPT Baselines (CPU)

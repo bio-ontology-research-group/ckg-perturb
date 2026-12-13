@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/scripts/run_hct116_prospective.py", line 654, in <module>
+    main()
+  File "/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/scripts/run_hct116_prospective.py", line 644, in main
+    run_single_fold(
+  File "/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/scripts/run_hct116_prospective.py", line 334, in run_single_fold
+    K_gp = linear_ridge_kernel_dense(M_genept[idx_order])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: linear_ridge_kernel_dense() missing 1 required positional argument: 'tr_idx'

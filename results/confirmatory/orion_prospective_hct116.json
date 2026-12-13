@@ -1,5 +1,19 @@
 {
   "contract_version": "1.3.0-prospective-hct116",
+  "provenance": {
+    "contract_tag": "v1.3.0-pre-hct116",
+    "executed_commit": "b2731d6",
+    "post_tag_bugfix_commits": [
+      "3363822",
+      "b2731d6"
+    ],
+    "slurm_jobs": {
+      "oom_456507": "OOM kill after loading delta_p.npy; zero models run, zero metrics computed",
+      "sigerr_456611": "TypeError in linear_ridge_kernel_dense at step 8 before fold 0 completion; zero outputs written",
+      "run_456701_merge_456702": "Single completed 5-fold run and merge with empty stderr"
+    },
+    "archived_logs_dir": "docs/hct116_run_logs"
+  },
   "dataset": "orion_hct116",
   "n_obs": 8987,
   "n_has_cpx": 609,

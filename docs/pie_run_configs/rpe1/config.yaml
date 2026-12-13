@@ -1,0 +1,82 @@
+vars:
+  fold: k562
+experiment_name: matched_rpe1
+seed: 42
+run_dir: ${PIE_RUNS_ROOT}/matched_rpe1
+overwrite: true
+resume: false
+data:
+  preprocessed_dirs:
+  - hf://datasets/arcinstitute/PIE_replogle_nadig_essential@d4b7b6bbe7ea4fb0ad38cbdec9c4fe7dd223437f/preprocessed
+  dataset_weights: null
+  split_dir: /mnt/data/u/hohndor/ckg_perturb/pie_work/splits/rpe1
+  source_dirs:
+    esm2: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/esm2
+    ncbi_text: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/ncbi_text
+    string_space: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/string_space
+    depmap_gene_effect: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/depmap_gene_effect
+    context_text: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/context_text
+    perturbation_text: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/perturbation_text
+  gene_text_dir: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/gene_text
+  aliases_path: null
+  delta_p:
+    bin_width_fold_change: 1.1
+    max_delta_percentile: 99.9
+    max_delta: null
+  evidence:
+    seed: 42
+    chunk: 256
+    lfc_clip_percentile: 95.0
+  batch_size: 32
+  num_workers: 4
+  fdr_threshold: 0.05
+model:
+  d_model: 768
+  n_latents: 512
+  n_encoder_layers: 4
+  n_processor_layers: 6
+  n_decoder_layers: 4
+  num_heads: 8
+  ff_mult: 2
+  dropout: 0.1
+  drop_src: 0.05
+  inference_chunk_size: 2048
+  class_weight_cap: 10.0
+  class_weight_cap_delta_p: 5.0
+  lfc_huber_delta: 1.0
+  lfc_target_gene_alpha: 0.001
+  lfc_direction_temperature: 0.25
+  evidence:
+    encoder_dim: 64
+    dim: 128
+    dropout: 0.1
+    response_dropout: 0.25
+  temperature:
+    de: 4.0
+    delta_p: 4.5
+optimizer:
+  lr: 0.0001
+  weight_decay: 0.01
+  betas:
+  - 0.9
+  - 0.999
+scheduler:
+  warmup_fraction: 0.05
+  constant_steps: 1600
+  eta_min: 1.0e-06
+trainer:
+  accelerator: gpu
+  devices: 1
+  num_nodes: 1
+  precision: bf16-mixed
+  max_steps: 2000
+  accumulate_grad_batches: 1
+  val_every_n_steps: 250
+  gradient_clip_val: 10.0
+  log_every_n_steps: 50
+logger:
+  enabled: false
+  group: replogle_wdataset
+  tags:
+  - replogle_wdataset
+  - k562

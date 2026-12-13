@@ -27,6 +27,7 @@ sys.path.insert(0, str(PKG_DIR))
 
 from ckg_perturb.config import get_paths
 from ckg_perturb.datasets import load_replogle_gears
+from ckg_perturb.metrics import mean_orth_pearson_rows
 
 PATHS = get_paths()
 OUT_DIR = PATHS.results_dir / "confirmatory"
@@ -77,6 +78,7 @@ def diagnose(frozen_dir: Path) -> Dict:
 
                 r_raw = _mean_corr(P_cov, Y_cov)
                 r_sys_cov = _mean_corr(P_cov - mu_tr[None, :], Y_cov - mu_tr[None, :])
+                r_sys_orth_cov = float(np.mean(mean_orth_pearson_rows(P_cov, Y_cov, mu_tr)))
                 r_sys_centered = _mean_corr(P_cov - P_mean[None, :], Y_cov - mu_tr[None, :])
                 n_cov = int(sum(cov))
                 n_tot = len(cov)
@@ -88,6 +90,7 @@ def diagnose(frozen_dir: Path) -> Dict:
                     "coverage_frac": float(n_cov / n_tot),
                     "r_raw_covered": r_raw,
                     "r_sys_covered": r_sys_cov,
+                    "r_sys_orth_covered": r_sys_orth_cov,
                     "r_sys_diluted_full_test": r_sys_diluted,
                     "r_sys_pred_centered_covered": r_sys_centered,
                     "corr_Pmean_mutr": float(np.corrcoef(P_mean, mu_tr)[0, 1]),

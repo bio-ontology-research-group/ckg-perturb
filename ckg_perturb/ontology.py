@@ -117,6 +117,23 @@ CKG_V1_BLOCKS = [
     "reg1_goplus_unsigned",
     "goplus_ext",
 ]
+OWL_RO_5BLOCKS = [
+    "complex",
+    "owl_go_cpx_bridged",
+    "gaf_bp_up",
+    "gaf_mf",
+    "gaf_loc",
+]
+CPX_ROOT_GO = "GO:0032991"  # protein-containing complex
+CPX_BRIDGE_PROPS = {
+    REL_ASSEMBLY_OF,
+    REL_DISASSEMBLY_OF,
+    REL_ORG_OF,
+    REL_HAS_PRIM_IN,
+    REL_END_LOC,
+    REL_PART_OF,
+    REL_HAS_PART,
+}
 GO_OBO_V1_BLOCKS = [
     "complex",
     "direct_go",
@@ -167,10 +184,16 @@ class OntologyCKG:
     # GO-Plus has_participant (GO -> external) and ChEBI has_role (CHEBI -> CHEBI role)
     go_participants: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
     chebi_roles: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
-    # Gene annotations: gene_symbol -> set of direct GO:ids
+    # Gene annotations: gene_symbol -> set of direct GO:ids (and GAF 2.2 RO qualifier partitions)
     gene_go_direct: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
-    # Complex Portal: complex_id -> set of gene_symbols; and inverse
+    gene_gaf_partof: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
+    gene_gaf_bp: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
+    gene_gaf_mf: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
+    gene_gaf_up: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
+    gene_gaf_loc: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
+    # Complex Portal: complex_id -> set of gene_symbols, complex-level GO annotations, and inverse
     complex_members: Dict[str, Set[str]] = field(default_factory=dict)
+    cpx_go_annots: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
     gene_complexes: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
     # Optional OmniPath signed directed interactions
     omnipath_out: Dict[str, Set[Tuple[str, int]]] = field(default_factory=lambda: defaultdict(set))
@@ -314,12 +337,24 @@ class OntologyCKG:
                     n_gaf_date_skipped += 1
                     continue
                 ckg.gene_go_direct[f[2]].add(f[4])
+                qual = f[3]
+                if "part_of" in qual:
+                    ckg.gene_gaf_partof[f[2]].add(f[4])
+                elif "involved_in" in qual:
+                    ckg.gene_gaf_bp[f[2]].add(f[4])
+                elif "enables" in qual or "contributes_to" in qual:
+                    ckg.gene_gaf_mf[f[2]].add(f[4])
+                elif "acts_upstream_of" in qual:
+                    ckg.gene_gaf_up[f[2]].add(f[4])
+                else:
+                    ckg.gene_gaf_loc[f[2]].add(f[4])
                 n_gaf_kept += 1
 
         # Load Complex Portal
         with open(complex_portal_tsv) as fh:
             hdr = fh.readline().rstrip("\n").split("\t")
             i_exp = hdr.index("Expanded participant list")
+            i_go = hdr.index("Go Annotations") if "Go Annotations" in hdr else -1
             for line in fh:
                 f = line.rstrip("\n").split("\t")
                 ups = [re.sub(r"[-(].*$", "", p) for p in f[i_exp].split("|") if p]
@@ -330,6 +365,11 @@ class OntologyCKG:
                     ckg.labels[cid] = f[1]
                     for s in syms:
                         ckg.gene_complexes[s].add(cid)
+                    if i_go >= 0 and len(f) > i_go:
+                        for m in re.finditer(r"(GO:\d{7})", f[i_go]):
+                            gt = m.group(1)
+                            if gt not in GENERIC_SKIP_GO and gt != CPX_ROOT_GO:
+                                ckg.cpx_go_annots[cid].add(gt)
 
         # Optional OmniPath consensus signed directed protein interactions
         n_omni = 0
@@ -743,3 +783,124 @@ class OntologyCKG:
             blks["flat_non_cpx_goplus"][g] = flat_non_cpx
 
         return blks
+
+    def owl_protein_complex_classes(self) -> Set[str]:
+        """Return all ELK-entailed subclasses and part_of components of GO:0032991 (protein-containing complex)."""
+        children: Dict[str, Set[str]] = defaultdict(set)
+        for sub, pars in self.isa_go.items():
+            for par in pars:
+                children[par].add(sub)
+        cpx_cls: Set[str] = {CPX_ROOT_GO}
+        q = [CPX_ROOT_GO]
+        while q:
+            u = q.pop()
+            for ch in children.get(u, ()):
+                if ch not in cpx_cls:
+                    cpx_cls.add(ch)
+                    q.append(ch)
+        cpx_part = {s for s, ps in self.part_of.items() if ps & cpx_cls}
+        return (cpx_cls | cpx_part) - {CPX_ROOT_GO}
+
+    def extract_owl_ro_blocks(self, genes: List[str]) -> Dict[str, Dict[str, Dict[str, float]]]:
+        """Extract OWL protein-complex hierarchy + complex-targeted GO-Plus bridges + GAF 2.2 RO-typed blocks.
+
+        Blocks (OWL_RO_5BLOCKS):
+          1. complex:            Curated Complex Portal assemblies
+          2. owl_go_cpx_bridged: ELK-entailed GO:0032991 complex subtree (GAF part_of weighted 1.0,
+                                 other direct GO:0032991 0.7, complex-level CPX GO terms 0.9, OWL complex
+                                 ancestors 0.5) PLUS GO-Plus EquivalentClasses bridges targeting
+                                 GO:0032991 subclasses (0.6) projected into the same complex feature space
+          3. gaf_bp_up:          GAF involved_in (BP) + acts_upstream_of* + non-complex GO-Plus bridges
+          4. gaf_mf:             GAF enables / contributes_to (MF)
+          5. gaf_loc:            GAF located_in / is_active_in / colocalizes_with (spatial compartments)
+        Also returns:
+          - owl_go_cpx:          GO:0032991 subtree without GO-Plus assembly bridges (ablation)
+          - flat_owl_ro_concat:  Strict information-matched flat union of OWL_RO_5BLOCKS (zero collisions)
+        """
+        go_cpx = self.owl_protein_complex_classes()
+        go_cpx_anc: Dict[str, Set[str]] = {}
+        for c in go_cpx:
+            anc = self.transitive_closure(self.isa_go, {c}, max_depth=6) | self.transitive_closure(
+                self.part_of, {c}, max_depth=4
+            )
+            go_cpx_anc[c] = (anc & go_cpx) - GENERIC_SKIP_GO
+
+        term_to_cpx_targets: Dict[str, Set[str]] = defaultdict(set)
+        for cid, llist in self.ldefs.items():
+            for prop, fil, _genera in llist:
+                if prop in CPX_BRIDGE_PROPS and fil in go_cpx:
+                    term_to_cpx_targets[cid].add(fil)
+
+        out: Dict[str, Dict[str, Dict[str, float]]] = {
+            "complex": {},
+            "owl_go_cpx": {},
+            "owl_go_cpx_bridged": {},
+            "gaf_bp_up": {},
+            "gaf_mf": {},
+            "gaf_loc": {},
+            "flat_owl_ro_concat": {},
+        }
+        for g in genes:
+            out["complex"][g] = {cid: 1.0 for cid in self.gene_complexes.get(g, ())}
+
+            oc: Dict[str, float] = {}
+            direct = self.gene_go_direct.get(g, set())
+            partof_set = self.gene_gaf_partof.get(g, set())
+            for t in direct:
+                if t in go_cpx:
+                    w = 1.0 if t in partof_set else 0.7
+                    oc[t] = max(oc.get(t, 0.0), w)
+                    for anc in go_cpx_anc.get(t, ()):
+                        oc[anc] = max(oc.get(anc, 0.0), 0.5 * w)
+            for cid in self.gene_complexes.get(g, ()):
+                for gt in self.cpx_go_annots.get(cid, ()):
+                    if gt in go_cpx:
+                        oc[gt] = max(oc.get(gt, 0.0), 0.9)
+                        for anc in go_cpx_anc.get(gt, ()):
+                            oc[anc] = max(oc.get(anc, 0.0), 0.45)
+            out["owl_go_cpx"][g] = oc
+
+            ocb = dict(oc)
+            near = direct | self.transitive_closure(self.isa_go, direct, max_depth=1)
+            for t in near:
+                for tgt in term_to_cpx_targets.get(t, ()):
+                    ocb[tgt] = max(ocb.get(tgt, 0.0), 0.6)
+                    for anc in go_cpx_anc.get(tgt, ()):
+                        ocb[anc] = max(ocb.get(anc, 0.0), 0.3)
+            out["owl_go_cpx_bridged"][g] = ocb
+
+            bp_seeds = (self.gene_gaf_bp.get(g, set()) | self.gene_gaf_up.get(g, set())) - GENERIC_SKIP_GO
+            bp_anc = self.transitive_closure(self.isa_go, bp_seeds, max_depth=6) | self.transitive_closure(
+                self.part_of, bp_seeds, max_depth=4
+            )
+            bp_f = {t: 1.0 for t in bp_seeds}
+            for a in (bp_anc - GENERIC_SKIP_GO):
+                bp_f.setdefault(a, 0.5)
+            for t in bp_seeds:
+                for _rel, tgt in self.goplus_bridges.get(t, ()):
+                    if tgt not in GENERIC_SKIP_GO and tgt not in go_cpx:
+                        bp_f.setdefault(tgt, 0.6)
+            out["gaf_bp_up"][g] = bp_f
+
+            mf_seeds = self.gene_gaf_mf.get(g, set()) - GENERIC_SKIP_GO
+            mf_anc = self.transitive_closure(self.isa_go, mf_seeds, max_depth=6)
+            mf_f = {t: 1.0 for t in mf_seeds}
+            for a in (mf_anc - GENERIC_SKIP_GO):
+                mf_f.setdefault(a, 0.5)
+            out["gaf_mf"][g] = mf_f
+
+            loc_seeds = (self.gene_gaf_loc.get(g, set()) - go_cpx) - GENERIC_SKIP_GO
+            loc_anc = self.transitive_closure(self.isa_go, loc_seeds, max_depth=4) | self.transitive_closure(
+                self.part_of, loc_seeds, max_depth=4
+            )
+            loc_f = {t: 1.0 for t in loc_seeds}
+            for a in ((loc_anc - go_cpx) - GENERIC_SKIP_GO):
+                loc_f.setdefault(a, 0.5)
+            out["gaf_loc"][g] = loc_f
+
+            flat_u: Dict[str, float] = {}
+            for bk in OWL_RO_5BLOCKS:
+                for k, v in out[bk][g].items():
+                    flat_u[f"{bk}::{k}"] = v
+            out["flat_owl_ro_concat"][g] = flat_u
+        return out

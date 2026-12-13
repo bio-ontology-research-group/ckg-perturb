@@ -751,3 +751,232 @@ def svd_embedding_cosine_kernel(
     norms = np.linalg.norm(Z, axis=1, keepdims=True)
     Zn = np.where(norms > 1e-12, Z / np.maximum(norms, 1e-12), 0.0)
     return (Zn @ Zn.T).astype(np.float64)
+
+
+def project_mean_decomp(
+    Y: np.ndarray,
+    mu: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Exact orthogonal decomposition Y - mu = row_mean * 1 + alpha * u_hat + Y_orth.
+
+    ``u_hat`` is the unit centered training-mean direction, so ``Y_orth`` lies strictly in
+    the (G-2)-dimensional subspace orthogonal to both 1 and mu.
+    """
+    R = np.asarray(Y, dtype=np.float64) - np.asarray(mu, dtype=np.float64)[None, :]
+    r_bar = R.mean(axis=1, keepdims=True)
+    Rc = R - r_bar
+    mc = np.asarray(mu, dtype=np.float64) - float(np.mean(mu))
+    m_norm = float(np.linalg.norm(mc))
+    if m_norm > 1e-12:
+        u_hat = mc / m_norm
+        alpha = Rc @ u_hat
+        Y_orth = Rc - np.outer(alpha, u_hat)
+    else:
+        u_hat = np.zeros_like(mc)
+        alpha = np.zeros(len(R), dtype=np.float64)
+        Y_orth = Rc
+    return Y_orth, alpha, r_bar[:, 0], u_hat
+
+
+def temper_orth_targets(Y_orth: np.ndarray, power: float, tau_frac: float = 0.25) -> np.ndarray:
+    """Power-tempered norm equalization z_i = y_i^perp / (||y_i^perp||_2 + tau_0)^p, centered across training rows."""
+    if power <= 0.0:
+        Z = Y_orth.copy()
+    else:
+        norms = np.linalg.norm(Y_orth, axis=1, keepdims=True)
+        tau0 = float(np.median(norms)) * tau_frac + 1e-8
+        Z = Y_orth / np.power(norms + tau0, power)
+    # Re-center across training perturbations so unannotated test targets (K_te = 0) get zero mean drift
+    return Z - Z.mean(axis=0, keepdims=True)
+
+
+def optimize_mkl_dm_orth(
+    inner_splits: List[Tuple[np.ndarray, np.ndarray]],
+    fold_Ks: List[Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]],
+    Y_train: np.ndarray,
+    block_order: List[str],
+    powers: Tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0),
+    alphas_search: Tuple[float, ...] = (0.3, 1.0, 3.0, 10.0),
+    alphas_full: Tuple[float, ...] = (0.1, 0.3, 0.6, 1.0, 2.0, 3.0, 6.0, 10.0),
+    grid: Tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0),
+    passes: int = 2,
+    init_block: Optional[str] = None,
+) -> Dict:
+    """Direction-Magnitude Orthogonalized MKL (DM-OrthMKL) with zero mean-direction shrinkage inflation.
+
+    1. Selects directional block weights gamma^perp, ridge alpha^perp, and norm-tempering
+       exponent p by exact closed-form inner-CV maximizing r_sys_orth in the (G-2)-dimensional
+       subspace orthogonal to the centered training mean u_hat.
+    2. Computes the exact 1-parameter closed-form L2-optimal scale beta_0 matching OOF
+       orthogonal directional predictions back to Y_orth (zero negative intercept).
+    3. Selects MSE ridge alpha_mse on the combined kernel so the 1D mean-axis component
+       (parallel to u_hat and 1) matches standard MSE KRR identically (zero shrinkage cheat).
+    """
+    from ckg_perturb.metrics import mean_orth_pearson_rows
+
+    n_tr = Y_train.shape[0]
+    fold_data = []
+    for itr, iva in inner_splits:
+        mu_in = Y_train[itr].mean(axis=0)
+        Y_tr_o, _, _, u_in = project_mean_decomp(Y_train[itr], mu_in)
+        Y_va_o, _, _, _ = project_mean_decomp(Y_train[iva], mu_in)
+        fold_data.append((itr, iva, mu_in, Y_tr_o, Y_va_o, u_in))
+
+    cho_cache: Dict[Tuple, List[Dict[float, Tuple[np.ndarray, bool, np.ndarray]]]] = {}
+
+    def _get_cho_list(wdict: Dict[str, float], alphas: Tuple[float, ...]):
+        key = (tuple((b, wdict[b]) for b in block_order), alphas)
+        if key not in cho_cache:
+            # Keep cache bounded to current wdict + 1 to preserve memory on large screens
+            if len(cho_cache) >= 2:
+                cho_cache.clear()
+            flist = []
+            for (itr, _iva, _mu_in, _Yto, _Yvo, _u), fk in zip(fold_data, fold_Ks):
+                K_tr, K_va = combine_inner_fold(fk, wdict, cos_norm=False)
+                n_i = len(itr)
+                diag = np.arange(n_i)
+                adict = {}
+                for a in alphas:
+                    Ka = K_tr.copy()
+                    Ka[diag, diag] += a
+                    c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
+                    adict[a] = (c, low, K_va)
+                flist.append(adict)
+            cho_cache[key] = flist
+        return cho_cache[key]
+
+    z_cache: Dict[float, List[np.ndarray]] = {}
+
+    def _get_z_list(power: float) -> List[np.ndarray]:
+        if power not in z_cache:
+            z_cache[power] = [temper_orth_targets(Y_tr_o, power) for (_itr, _iva, _mu, Y_tr_o, _Yvo, _u) in fold_data]
+        return z_cache[power]
+
+    def eval_dir_oof(wdict: Dict[str, float], power: float, alphas: Tuple[float, ...]) -> Tuple[float, float, np.ndarray]:
+        if sum(v for v in wdict.values() if v > 0) <= 0:
+            return -1e9, 1.0, np.zeros_like(Y_train)
+        flist = _get_cho_list(wdict, alphas)
+        zlist = _get_z_list(power)
+        oof_by_a = {a: np.zeros_like(Y_train) for a in alphas}
+        for (_itr, iva, _mu_in, _Yto, _Yvo, _u), adict, Z_tr in zip(fold_data, flist, zlist):
+            for a in alphas:
+                c, low, K_va = adict[a]
+                oof_by_a[a][iva] = K_va @ cho_solve((c, low), Z_tr, check_finite=False)
+        best_r, best_a, best_oof = -1e9, alphas[0], oof_by_a[alphas[0]]
+        for a in alphas:
+            r_all = np.zeros(n_tr, dtype=np.float64)
+            for _itr, iva, mu_in, _Yto, _Yvo, _u in fold_data:
+                r_all[iva] = mean_orth_pearson_rows(oof_by_a[a][iva] + mu_in[None, :], Y_train[iva], mu_in)
+            sc = float(r_all.mean())
+            if sc > best_r:
+                best_r, best_a, best_oof = sc, float(a), oof_by_a[a]
+        return best_r, best_a, best_oof
+
+    if init_block is not None and init_block in block_order:
+        w_dir = {b: (1.0 if b == init_block else 0.0) for b in block_order}
+    else:
+        w_dir = {b: (1.0 if b in ("complex", "direct_go", "goplus_enriched_dir") else 0.0) for b in block_order}
+        if sum(w_dir.values()) == 0:
+            w_dir[block_order[0]] = 1.0
+
+    best_p, best_sc = 0.0, -1e9
+    for p in powers:
+        sc, _, _ = eval_dir_oof(w_dir, p, alphas_search)
+        if sc > best_sc + 1e-6:
+            best_sc, best_p = sc, float(p)
+
+    for _pass in range(passes):
+        improved = False
+        for b in block_order:
+            cur = w_dir[b]
+            best_v = cur
+            for v in grid:
+                if v == cur:
+                    continue
+                cand = dict(w_dir)
+                cand[b] = v
+                if sum(cand.values()) <= 0:
+                    continue
+                sc, _, _ = eval_dir_oof(cand, best_p, alphas_search)
+                if sc > best_sc + 1e-6:
+                    best_sc, best_v = sc, v
+                    improved = True
+            w_dir[b] = best_v
+        for p in powers:
+            if p == best_p:
+                continue
+            sc, _, _ = eval_dir_oof(w_dir, p, alphas_search)
+            if sc > best_sc + 1e-6:
+                best_sc, best_p = sc, float(p)
+                improved = True
+        if not improved:
+            break
+
+    best_r_orth, best_a_dir, oof_dir = eval_dir_oof(w_dir, best_p, alphas_full)
+
+    # Exact 1-parameter L2-optimal scale beta_0 projecting OOF orthogonal predictions onto Y_orth
+    num, den = 0.0, 0.0
+    for _itr, iva, _mu_in, _Yto, Y_va_o, u_in in fold_data:
+        D_v = oof_dir[iva]
+        D_v = D_v - D_v.mean(axis=1, keepdims=True)
+        if np.linalg.norm(u_in) > 1e-12:
+            D_v = D_v - np.outer(D_v @ u_in, u_in)
+        num += float(np.sum(Y_va_o * D_v))
+        den += float(np.sum(D_v * D_v))
+    beta_0 = max(0.0, num / max(den, 1e-12))
+
+    # Select exact MSE ridge alpha_mse on the SAME combined kernel for the 1D parallel component
+    oof_mse_by_a = {a: np.zeros_like(Y_train) for a in alphas_full}
+    for (itr, iva, _mu_in, _Yto, _Yvo, _u), fk in zip(fold_data, fold_Ks):
+        K_tr, K_va = combine_inner_fold(fk, w_dir, cos_norm=False)
+        K_tr_s = K_tr + 1e4
+        K_va_s = K_va + 1e4
+        Y_itr = Y_train[itr]
+        diag = np.arange(len(itr))
+        for a in alphas_full:
+            Ka = K_tr_s.copy()
+            Ka[diag, diag] += a
+            c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
+            oof_mse_by_a[a][iva] = K_va_s @ cho_solve((c, low), Y_itr, check_finite=False)
+    best_a_mse = min(alphas_full, key=lambda a: float(np.mean((oof_mse_by_a[a] - Y_train) ** 2)))
+
+    return {
+        "w_dir": w_dir,
+        "alpha_dir": float(best_a_dir),
+        "power": float(best_p),
+        "oof_r_orth": float(best_r_orth),
+        "beta_0": float(beta_0),
+        "alpha_mse": float(best_a_mse),
+    }
+
+
+def predict_dm_orth(
+    K_full: Dict[str, np.ndarray],
+    n_tr: int,
+    Y_train: np.ndarray,
+    fit: Dict,
+) -> np.ndarray:
+    """Predict with DM-OrthMKL: exact MSE parallel mean-axis + beta_0 * power-tempered orthogonal program."""
+    mu_tr = Y_train.mean(axis=0)
+    Y_tr_o, _, _, u_hat = project_mean_decomp(Y_train, mu_tr)
+
+    K_dir = combine_kernels(K_full, fit["w_dir"])
+    K_tr = K_dir[:n_tr, :n_tr]
+    K_te = K_dir[n_tr:, :n_tr]
+
+    # 1. Exact MSE prediction for the 1D parallel component (mean + u_hat) -> ZERO shrinkage cheat!
+    Y_mse_te = krr_fit_predict(K_tr, K_te, Y_train, fit["alpha_mse"])
+    Y_mse_orth, _, _, _ = project_mean_decomp(Y_mse_te, mu_tr)
+    Y_parallel = Y_mse_te - Y_mse_orth
+
+    # 2. Power-tempered orthogonal directional prediction strictly orthogonal to 1 and u_hat
+    Z_tr = temper_orth_targets(Y_tr_o, fit["power"])
+    Ka = K_tr.copy()
+    Ka[np.arange(n_tr), np.arange(n_tr)] += fit["alpha_dir"]
+    c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
+    D_te = K_te @ cho_solve((c, low), Z_tr, check_finite=False)
+    D_te = D_te - D_te.mean(axis=1, keepdims=True)
+    if np.linalg.norm(u_hat) > 1e-12:
+        D_te = D_te - np.outer(D_te @ u_hat, u_hat)
+
+    return Y_parallel + float(fit["beta_0"]) * D_te

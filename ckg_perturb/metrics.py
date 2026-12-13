@@ -21,6 +21,68 @@ def pearson_rows(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.where((nx > 1e-12) & (ny > 1e-12), (xc * yc).sum(axis=-1) / np.maximum(nx * ny, 1e-300), 0.0)
 
 
+def mean_orth_pearson_rows(
+    pred_delta: np.ndarray,
+    obs_delta: np.ndarray,
+    train_mean_delta: np.ndarray,
+) -> np.ndarray:
+    """Row-wise Pearson correlation after projecting out the centered training-mean direction.
+
+    Removes the component of both (pred - train_mean) and (obs - train_mean) along the
+    centered training-mean vector mu_c. Any prediction of the form a * train_mean + b * 1
+    (including train_mean a=1, no-change a=0, and global shrinkage toward zero) has
+    identically zero projected residual and scores exactly 0.0.
+    """
+    p = np.asarray(pred_delta, dtype=np.float64)
+    y = np.asarray(obs_delta, dtype=np.float64)
+    m = np.asarray(train_mean_delta, dtype=np.float64)
+    if m.ndim == 1:
+        m = np.broadcast_to(m[None, :], y.shape)
+    pc = (p - m) - (p - m).mean(axis=-1, keepdims=True)
+    yc = (y - m) - (y - m).mean(axis=-1, keepdims=True)
+    mc = m - m.mean(axis=-1, keepdims=True)
+    m_sq = (mc * mc).sum(axis=-1, keepdims=True)
+    valid_m = m_sq > 1e-24
+    proj_p = np.where(valid_m, ((pc * mc).sum(axis=-1, keepdims=True) / np.maximum(m_sq, 1e-300)) * mc, 0.0)
+    proj_y = np.where(valid_m, ((yc * mc).sum(axis=-1, keepdims=True) / np.maximum(m_sq, 1e-300)) * mc, 0.0)
+    p_orth = pc - proj_p
+    y_orth = yc - proj_y
+    pn = np.linalg.norm(p_orth, axis=-1)
+    pc_n = np.linalg.norm(pc, axis=-1)
+    yn = np.linalg.norm(y_orth, axis=-1)
+    yc_n = np.linalg.norm(yc, axis=-1)
+    ok = (pn > np.maximum(1e-12, 1e-12 * pc_n)) & (yn > np.maximum(1e-12, 1e-12 * yc_n))
+    return np.where(ok, (p_orth * y_orth).sum(axis=-1) / np.maximum(pn * yn, 1e-300), 0.0)
+
+
+def prediction_centered_pearson_rows(
+    pred_delta: np.ndarray,
+    obs_delta: np.ndarray,
+    train_mean_delta: np.ndarray,
+    fold_ids: np.ndarray | None = None,
+) -> np.ndarray:
+    """Within-fold prediction-centered correlation corr(p_i - mean_j(p_j), y_i - mu_tr).
+
+    Any target-independent constant predictor within each fold (including train_mean,
+    no-change, or a non-member constant baseline) scores identically 0.0 without using
+    test-set labels.
+    """
+    p = np.asarray(pred_delta, dtype=np.float64)
+    y = np.asarray(obs_delta, dtype=np.float64)
+    m = np.asarray(train_mean_delta, dtype=np.float64)
+    if m.ndim == 1:
+        m = np.broadcast_to(m[None, :], y.shape)
+    p_adj = np.empty_like(p)
+    if fold_ids is None:
+        p_adj[:] = p - p.mean(axis=0, keepdims=True)
+    else:
+        f = np.asarray(fold_ids)
+        for fid in np.unique(f):
+            mask = f == fid
+            p_adj[mask] = p[mask] - p[mask].mean(axis=0, keepdims=True)
+    return pearson_rows(p_adj, y - m)
+
+
 def l2_rows(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.linalg.norm(np.asarray(x, dtype=np.float64) - np.asarray(y, dtype=np.float64), axis=-1)
 

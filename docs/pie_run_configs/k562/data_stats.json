@@ -1,0 +1,32 @@
+{
+ "launch_id": null,
+ "written_at": 1797103048.9467745,
+ "stats": {
+  "format_version": 1,
+  "datasets": [
+   "replogle"
+  ],
+  "delta_p": {
+   "n_bins": 13,
+   "max_delta": 0.5745124816894531,
+   "width": 0.09531017980432493
+  },
+  "per_dir_percentile": {
+   "replogle": 0.5745124816894531
+  },
+  "evidence_key": "23e92673e3441e23027e782af160215745714859ab6db2b32a92bb0898e68e1e",
+  "evidence_datasets": [
+   "replogle"
+  ],
+  "train_json_sha256": "7e886460abb341d1e8babbf160101efddefe3dfdb9b028d2649287a66e0a7617",
+  "source_dims": {
+   "esm2": 1280,
+   "ncbi_text": 2048,
+   "string_space": 512,
+   "depmap_gene_effect": 1186,
+   "context_text": 3072,
+   "perturbation_text": 3072
+  },
+  "gene_query_dim": 3072
+ }
+}

@@ -1,0 +1,21 @@
+  [SHA256 OK] ctrl_means.npy: 08aa13a9cbbd2012...
+  [SHA256 OK] ctx_ids.npy: 90ad5397492619ca...
+  [SHA256 OK] pert_ids.npy: c6b28cf5551da18d...
+  [SHA256 OK] delta_p.npy: 9cee676286d51c08...
+  Loaded Orion HCT116: n_perts=8987, n_genes=22182, top_k=1000
+
+=== MERGED HCT116 PROSPECTIVE RESULTS (/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/results/confirmatory/orion_prospective_hct116.json) ===
+  n=8987 | has_cpx=609 (94 clusters) | total_clusters=7980 | VI pruned=43.6%
+  PRIMARY   H1: +0.0053 [+0.0031, +0.0081] p_raw=0.0001 p_holm=0.0008 | 2-block Complex | flat GO (IDF-only, +shift) vs Untyped GO KRR (+shift)
+  PRIMARY   H2: +0.0040 [+0.0026, +0.0056] p_raw=0.0001 p_holm=0.0008 | 2-block Complex | flat GO (IDF-only, +shift) vs flat concat GO-Plus (IDF-only, +shift)
+  PRIMARY   H3: +0.0265 [-0.0083, +0.0519] p_raw=0.2514 p_holm=0.2514 | 2-block Complex | flat GO (IDF-only, +shift) vs unweighted 40-source PRESAGE KRR (+shift) on >=2 Complex Portal training-partner stratum (n=609, 94 clusters)
+  PRIMARY   H4: +0.0051 [+0.0027, +0.0079] p_raw=0.0001 p_holm=0.0008 | Source-weighted PRESAGE F40 Tier-MKL + Complex Portal (+shift) vs PRESAGE F40 Tier-MKL (+shift)
+  PRIMARY   H5: +0.0054 [+0.0028, +0.0084] p_raw=0.0001 p_holm=0.0008 | Source-weighted PRESAGE F40 Tier-MKL + Complex | flat GO (+shift) vs PRESAGE F40 Tier-MKL (+shift)
+  PRIMARY   H6: +0.0060 [+0.0035, +0.0093] p_raw=0.0001 p_holm=0.0008 | Unweighted 40-source PRESAGE KRR + 2-block Complex | flat GO (+shift) vs unweighted 40-source PRESAGE KRR (+shift)
+  PRIMARY   H7: +0.0019 [+0.0004, +0.0034] p_raw=0.0112 p_holm=0.0224 | 7-block CKG-Pert (+shift) vs 2-block Complex | flat GO (residual-weighted, +shift)
+  PRIMARY   H8: +0.0019 [+0.0010, +0.0029] p_raw=0.0003 p_holm=0.0009 | GO-Plus logical definitions vs edge-only GO-Plus without logical definitions (no shift)
+  SECONDARY S1: -0.0011 [-0.0028, +0.0006] p_raw=0.1854 p_holm=0.3708 | Residual-agreement weighting vs IDF-only on 2-block Complex | flat GO (+shift)
+  SECONDARY S2: +0.0033 [+0.0019, +0.0047] p_raw=0.0001 p_holm=0.0005 | PRESAGE F40 + MSigDB GO 0.5/0.5 (zero new sources) vs unweighted F40 (+shift)
+  SECONDARY S3: +0.0079 [+0.0055, +0.0107] p_raw=0.0001 p_holm=0.0005 | Unweighted 40-source PRESAGE KRR + 5-block CKG (+shift) vs unweighted F40 (+shift)
+  SECONDARY S4: +0.0277 [-0.0094, +0.0531] p_raw=0.2368 p_holm=0.3708 | 2-block Complex | flat GO (residual-weighted, +shift) vs unweighted F40 (+shift) on >=2 complex-partner stratum
+  SECONDARY S5: +0.0027 [+0.0005, +0.0052] p_raw=0.0137 p_holm=0.0411 | Source-weighted PRESAGE F40 Tier-MKL + IDF-only Complex Portal (+shift) vs PRESAGE F40 Tier-MKL (+shift)

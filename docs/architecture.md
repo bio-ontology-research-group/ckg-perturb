@@ -1,12 +1,36 @@
-# CKG-Pert Architecture and Mathematical Specification
+# Architecture and Mathematical Specification (`v1.4.0`)
 
-This document details the ontology axiom extraction, kernel learning formulation, on-target knockdown shift, and local pseudobulk neural plug-in interfaces implemented in `ckg_perturb`.
+This document details mean-orthogonalized evaluation ($r_{\mathrm{sys}}^{\perp}$), the `OWL-RO` five-block ontology kernel, zero-shrinkage-inflation `DM-OrthMKL`, multi-source `Tier-MKL`, earlier ontology baselines/ablations, on-target knockdown shift, and local pseudobulk neural plug-in interfaces implemented in `ckg_perturb`.
 
 ---
 
-## 1. Ontology-Typed Knowledge Graph
+## 0. `v1.4.0` Core Contributions (`r_sys_orth`, `OWL-RO`, and `DM-OrthMKL`)
 
-An ontology-typed causal knowledge graph is defined as a tuple $G = (O, V, R, \Pi)$, where:
+1. **Mean-orthogonalized residual correlation (`ckg_perturb/metrics.py::mean_orth_pearson_rows`, `evaluate_predictions`):**
+   Let $\hat{u} = (\mu_{\mathrm{tr}} - \bar{\mu}_{\mathrm{tr}}\mathbf{1}) / \|\mu_{\mathrm{tr}} - \bar{\mu}_{\mathrm{tr}}\mathbf{1}\|_2$ and $P_{\perp}(v) = (v - \bar{v}\mathbf{1}) - \langle v - \bar{v}\mathbf{1}, \hat{u}\rangle \hat{u}$. Then
+   $$r_{\mathrm{sys}}^{\perp}(i) = \frac{\langle P_{\perp}(\hat{y}_i - \mu_{\mathrm{tr}}),\, P_{\perp}(y_i - \mu_{\mathrm{tr}})\rangle}{\|P_{\perp}(\hat{y}_i - \mu_{\mathrm{tr}})\|_2\,\|P_{\perp}(y_i - \mu_{\mathrm{tr}})\|_2}$$
+   returns exact `0.000` whenever either projected norm is $< 10^{-12}$, guaranteeing exact `0.000` for every target-independent vector $a\mu_{\mathrm{tr}} + b\mathbf{1}$ (including the constant training mean and no-change $\hat{y}_i = 0$).
+
+2. **`OWL-RO` Five-Block IDF Ontology Kernel (`ckg_perturb/ontology.py::extract_owl_ro_blocks`, `OWL_RO_5BLOCKS`):**
+   Partitions ELK-classified GO-Plus, GAF 2.2 RO qualifiers, and EBI Complex Portal (`9606.tsv`, `2,229` human complexes) into five disjoint IDF cosine blocks ($2 \le \mathrm{df}_{\mathrm{train}} \le 250$ fit strictly inside training folds):
+   - `complex`: Complex Portal stoichiometric subunits (`CPX:...`).
+   - `owl_go_cpx_bridged`: Unifies ELK-entailed `GO:0032991` (*protein-containing complex*) subclasses and `BFO:0000050` (`part_of`) ancestors (via GAF `part_of` and direct/ancestor membership), Complex Portal complex-level `GO:0032991` annotations, and complex-targeted GO-Plus `EquivalentClasses` bridges (`RO:0002588`, `RO:0002590`, `RO:0002592`, `RO:0004009`, `RO:0002339`, `BFO:0000050`/`0000051`).
+   - `gaf_bp_reg`: GAF 2.2 `involved_in`, `acts_upstream_of*`, and non-complex GO-Plus bridges.
+   - `gaf_mf`: GAF 2.2 `enables` and `contributes_to`.
+   - `gaf_loc`: GAF 2.2 `located_in`, `is_active_in`, and `colocalizes_with`.
+   Matched information-equivalent control `flat_owl_ro_concat` takes the collision-free union (`f"{block}::{feature}"`) of all five blocks in a single IDF cosine kernel.
+
+3. **Zero-Shrinkage-Inflation `DM-OrthMKL` (`ckg_perturb/models.py::optimize_mkl_dm_orth`, `predict_dm_orth`):**
+   - Fits standard inner-CV MSE MKL (`optimize_mkl_mse`) to obtain $\hat{Y}_{\mathrm{MSE}}$ and locks its parallel-plus-constant component $\hat{Y}_{\mathrm{MSE}}^{\parallel} = \hat{Y}_{\mathrm{MSE}} - P_{\perp}(\hat{Y}_{\mathrm{MSE}} - \mu_{\mathrm{tr}})$.
+   - Forms power-tempered, mean-centered orthogonal training targets $z_i(p) = y_i^{\perp} / (\|y_i^{\perp}\|_2 + \tau_0)^p - \bar{z}(p)$ for $p \in \{0, 0.25, 0.5, 0.75, 1\}$ with $\tau_0 = 0.25 \cdot \mathrm{median}_k \|y_k^{\perp}\|_2$, selecting $(\gamma^{\perp}, \alpha^{\perp}, p)$ via two coordinate-search passes maximizing nested 3-fold inner-CV $r_{\mathrm{sys}}^{\perp}$ against raw $y_i^{\perp}$ (Cholesky cached across all five powers).
+   - Fits zero-intercept directional KRR $\hat{D}_{\mathrm{te}} = K_{\mathrm{te,tr}}^{\perp}(K_{\mathrm{tr,tr}}^{\perp} + \alpha^{\perp} I)^{-1} Z_{\mathrm{tr}}(p)$ and reconstructs $\hat{Y}_{\mathrm{DM}} = \hat{Y}_{\mathrm{MSE}}^{\parallel} + \beta_0 P_{\perp}(\hat{D}_{\mathrm{te}})$ with zero-intercept inner-OOF L2 amplitude $\beta_0 \ge 0$.
+   - Unit tests (`tests/test_ckg_perturb.py`) verify exact parallel locking and exact `0.000` orthogonal prediction for unannotated test genes ($K_{\mathrm{te,tr}}^{\perp} = 0$).
+
+---
+
+## 1. Earlier Seven-Block Ontology Partition & Controlled Ablations
+
+The sections below document the earlier seven-block depth-stratified ontology kernel, empirical residual-agreement weighting, and local pseudobulk neural plug-in adapters retained as controlled comparators:
 
 - $O$ is an ELK-classified OWL description-logic ontology (`go-plus-2025-10-10` for Replogle benchmarks; pre-May-2024 `go-plus-2023-11-15` for Nadig and prospective Orion HEK293T evaluations),
 - $V$ is a set of named ontology classes representing molecular assemblies, biological processes, molecular functions, cellular components, and external chemical/protein entities,

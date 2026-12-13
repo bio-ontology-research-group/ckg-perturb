@@ -1,0 +1,13 @@
+  [SHA256 OK] ctrl_means.npy: 08aa13a9cbbd2012...
+  [SHA256 OK] ctx_ids.npy: 90ad5397492619ca...
+  [SHA256 OK] pert_ids.npy: c6b28cf5551da18d...
+  [SHA256 OK] delta_p.npy: 9cee676286d51c08...
+  Loaded Orion HCT116: n_perts=8987, n_genes=22182, top_k=1000
+  [HCT116 f4] step 3/10 (Untyped GO) done (43s)
+  [HCT116 f4] step 4/10 (VI blocks) done (810s)
+  [HCT116 f4] step 5/10 (IDF blocks) done (1438s)
+  [HCT116 f4] step 6/10 (Rand7) done (1958s)
+  [HCT116 f4] step 7/10 (Edge-only) done (2334s)
+  [HCT116 f4] step 8/10 (SVD + GenePert) done (2411s)
+  [HCT116 f4] step 9/10 (PRESAGE blends) done (2491s)
+  [HCT116 fold 4] done in 4274.8s | n_eval=1797 has_cpx=117 | pruned=43.9% | 2blk_idf=0.0685 | F40=0.0754 | TierMKL=0.0752 | TierMKL+Cpx=0.0777

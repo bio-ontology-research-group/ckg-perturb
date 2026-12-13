@@ -53,4 +53,14 @@ ad469c852ba9b8b5489749c7987467687aa566598fc0706fd7232aa27edce27b  TxPert/data/gr
 #   - Package: arc-pie (PyPI / https://github.com/ArcInstitute/pie)
 #   - HuggingFace arcinstitute/PIE_replogle_nadig_essential commit: d4b7b6bb
 #   - HuggingFace arcinstitute/PIE_sources commit:                  fb624a51
+#   - Training sbatch script: scripts/pie_retrain_4cl.sbatch
+#   - Archived Hydra configs & data stats: docs/pie_run_configs/{k562,rpe1,hepg2,jurkat}/{config.yaml,data_stats.json}
+#   - Exact 85%/15% train/val/test split manifests: manifests/splits/pie_single_screen/{k562,rpe1,hepg2,jurkat}/
+#
+# Prospective HCT116 Execution Provenance (v1.3.0-pre-hct116):
+#   - Contract & runner pre-registration tag: v1.3.0-pre-hct116
+#   - Post-tag execution-bugfix commits (1 OOM stop + 3 call-signature errors; zero change to contract, models, or statistics):
+#       3363822 (memory/per-fold checkpointing) and b2731d6 (call-signature fixes; executed once for all reported HCT116 results)
+#   - All 28 Slurm stdout/stderr logs archived in docs/hct116_run_logs/
+
 

@@ -17,6 +17,7 @@ Resolves all paths from environment variables (`CKG_DATA_ROOT`, `CKG_EXTERNAL_DI
 ## `ckg_perturb.ontology`
 
 ### Constants
+- `OWL_RO_5BLOCKS`: Five-block `OWL-RO` tuple `["complex", "owl_go_cpx_bridged", "gaf_bp_reg", "gaf_mf", "gaf_loc"]`.
 - `CKG_V1_BLOCKS`: Frozen 7-block tuple `["complex", "goplus_enriched_dir", "part_of", "tax_go", "goplus_sharp_bridge", "reg1_goplus_unsigned", "goplus_ext"]`.
 - `GO_OBO_V1_BLOCKS`: 5-block ablation list `["complex", "direct_go", "part_of", "tax_go", "reg1_go_unsigned"]`.
 
@@ -25,6 +26,10 @@ Dataclass encapsulating an ELK-classified GO-Plus ontology graph, human GAF anno
 
 - **`OntologyCKG.load(go_plus_elk_json, gaf_gz, complex_portal_tsv, omnipath_tsv=None, gaf_date_cutoff=None, exclude_evidence=('ND',), include_ldefs=True) -> OntologyCKG`**  
   Parses ELK-classified GO-Plus JSON (`nodes`, `edges`, and when `include_ldefs=True`, `logicalDefinitionAxioms`), loads human GAF 2.2 excluding `NOT` qualifiers, `exclude_evidence`, and annotations dated after `gaf_date_cutoff` (`YYYYMMDD`), and parses Complex Portal human complexes. When `include_ldefs=False`, reads strictly `edges` so zero GO-Plus logical-definition restrictions enter `part_of`, `occurs_in`, or regulatory maps. Populates `.stats` with verified node/edge/axiom counts.
+- **`owl_protein_complex_classes() -> Set[str]`**  
+  Returns all ELK-entailed `GO:0032991` (*protein-containing complex*) subclasses and `BFO:0000050` (`part_of`) classes.
+- **`extract_owl_ro_blocks(genes: List[str]) -> Dict[str, Dict[str, Dict[str, float]]]`**  
+  Materializes the five `OWL_RO_5BLOCKS` plus the collision-free information-matched `flat_owl_ro_concat` control and the bridge-ablated `owl_go_cpx_nobridge` variant.
 - **`extract_ckg_v1_blocks(genes: List[str]) -> Dict[str, Dict[str, Dict[str, float]]]`**  
   Materializes all 7 `CKG_V1_BLOCKS`, `GO_OBO_V1_BLOCKS`, `untyped_go`, `flat_all_obo`, `flat_all_goplus`, zero-overwrite `flat_concat_goplus`, and zero-overwrite 6-block `flat_non_cpx_goplus` (used by the 2-block `Complex Portal | flat non-complex GO` ablation).
 - **`transitive_closure(rel_map, seeds, max_depth=10) -> Set[str]`**  
@@ -57,6 +62,14 @@ Dataclass encapsulating an ELK-classified GO-Plus ontology graph, human GAF anno
   Two-pass coordinate search minimizing **exact full-output 3-fold inner-CV MSE** directly via Cholesky factorization across all target columns of `Y_train` (no low-rank target projection), followed by exact full-output inner-CV selection of ridge parameter `alpha`.
 - **`select_single_alpha_mse(inner_splits, fold_Ks, Y_train, block_name, ...) -> float`**  
   Selects ridge parameter `alpha` via exact full-output 3-fold inner-CV MSE for single-kernel comparators (`Untyped GO`, `flat_concat_vi`, `STRING`).
+- **`project_mean_decomp(Y, train_mean) -> Tuple[np.ndarray, np.ndarray]`**  
+  Decomposes residual matrix `Y - train_mean` into its exact parallel-plus-constant component and orthogonal component $P_{\perp}(Y - \mu_{\mathrm{tr}})$.
+- **`temper_orth_targets(Y_orth, power, tau_frac=0.25) -> np.ndarray`**  
+  Applies power tempering $z_i(p) = y_i^{\perp}/(\|y_i^{\perp}\|_2 + \tau_0)^p - \bar{z}(p)$ with noise-floor stabilizer $\tau_0 = \mathrm{tau\_frac} \cdot \mathrm{median}_k \|y_k^{\perp}\|_2$.
+- **`optimize_mkl_dm_orth(inner_splits, fold_Ks, Y_train, block_order, ...) -> Dict`**  
+  Two-pass Cholesky-cached coordinate search maximizing exact 3-fold inner-CV $r_{\mathrm{sys}}^{\perp}$ over block weights $\gamma^{\perp}$, ridge $\alpha^{\perp}$, and power $p \in \{0, 0.25, 0.5, 0.75, 1\}$, returning optimal hyperparameters and zero-intercept inner-OOF amplitude $\beta_0 \ge 0$.
+- **`predict_dm_orth(K_train, K_eval_train, Y_train, pred_mse_eval, dm_fit) -> np.ndarray`**  
+  Reconstructs $\hat{Y}_{\mathrm{DM}} = \hat{Y}_{\mathrm{MSE}}^{\parallel} + \beta_0 P_{\perp}(\hat{D}_{\mathrm{te}})$, locking the parallel mean-axis component identically to MSE KRR and yielding exact `0.000` orthogonal residual for unannotated test genes.
 - **`krr_fit_predict(K_train, K_eval_train, Y_train, alpha) -> np.ndarray`**  
   Closed-form kernel ridge regression with $10^4$ intercept offset.
 - **`ahlmann_eltze_lpm_fit_predict(Y_train_full, Y_train_top, train_genes, eval_genes, readout_genes_full, inner_splits, ...) -> np.ndarray`**  
@@ -89,8 +102,12 @@ Dataclass containing `name`, `train_genes`, `eval_genes`, `readout_genes`, `top_
 
 ## `ckg_perturb.metrics`
 
+- **`mean_orth_pearson_rows(pred_delta, obs_delta, train_mean_delta) -> np.ndarray`**  
+  Computes mean-orthogonalized residual correlation $r_{\mathrm{sys}}^{\perp}$ (Eq. 1), projecting out the unit centered training-mean vector $\hat{u}$ so both the constant training mean and no-change ($\hat{y}_i = 0$) score exact `0.000`.
+- **`prediction_centered_pearson_rows(pred_delta, obs_delta, train_mean_delta) -> np.ndarray`**  
+  Prediction-centered residual correlation used in the GEARS mean-shift bias diagnosis.
 - **`evaluate_predictions(pred_delta, obs_delta, train_mean_delta) -> dict[str, np.ndarray]`**  
-  Returns per-perturbation vectors for `r_sys`, `r_sys20` (top-20 largest $|\tilde{y}|$ residual readouts), `r_delta`, `l2`, `centroid_acc`, `retrieval`, and `top20_mse` (top-20 largest $|y|$ control-subtracted readouts).
+  Returns per-perturbation vectors for `r_sys_orth`, `r_sys`, `r_sys20` (top-20 largest $|\tilde{y}|$ residual readouts), `r_delta`, `l2`, `centroid_acc`, `retrieval`, and `top20_mse` (top-20 largest $|y|$ control-subtracted readouts).
 - **`summarize_metrics(m, mask=None) -> dict[str, float]`**  
   Computes finite means across all observations or a boolean stratum mask (e.g., `noCPX` or `untouched`).
 - **`paired_gene_bootstrap(vals_a, vals_b, clusters, n_boot=5000, seed=20261208) -> dict[str, float]`**  
