@@ -28,11 +28,11 @@ sys.path.insert(0, str(PKG_DIR))
 from ckg_perturb.config import get_paths
 from ckg_perturb.datasets import load_replogle_gears
 from ckg_perturb.metrics import (
-    evaluate_predictions,
     holm_bonferroni,
     mean_orth_pearson_rows,
     paired_gene_bootstrap,
     paired_gene_signflip_p,
+    pearson_rows,
     prediction_centered_pearson_rows,
     retrieval_score,
     top_k_de_mse,
@@ -104,20 +104,32 @@ def compute_fold_retrieval(pred_delta: np.ndarray, obs_delta: np.ndarray, fold_i
 def load_screen_predictions(
     ds: str,
     gene_to_cpx: Dict[str, List[str]],
+    cpx_members: Optional[Dict[str, set]] = None,
 ) -> Tuple[List[str], np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, Dict[str, np.ndarray]]:
     """Load aligned obs_delta, train_mean_delta, masks, and all saved model predictions for a screen."""
     preds: Dict[str, np.ndarray] = {}
 
     if ds == "orion_hct116":
         z = np.load(CONF_DIR / "orion_prospective_hct116_predictions.npz", allow_pickle=True)
-        z_m = np.load(CONF_DIR / "orion_prospective_hct116_per_pert.npz", allow_pickle=True)
         genes = [str(g) for g in z["eval_genes"]]
         fold_ids = z["fold_ids"].astype(np.int32)
         obs = z["obs_top"].astype(np.float64)
         mu_f = z["train_mean_per_fold"].astype(np.float64)
         mu = mu_f[fold_ids] if mu_f.ndim == 2 and mu_f.shape[0] < len(genes) else mu_f
         untouched = np.ones(len(genes), dtype=bool)
-        no_cpx = z_m["no_cpx_mask"].astype(bool)
+        pp_p = CONF_DIR / "orion_prospective_hct116_per_pert.npz"
+        if pp_p.exists():
+            z_m = np.load(pp_p, allow_pickle=True)
+            no_cpx = z_m["no_cpx_mask"].astype(bool)
+        else:
+            # Compute exact fold-wise Complex Portal partner mask directly from bundled manifest (standalone mode)
+            no_cpx = np.ones(len(genes), dtype=bool)
+            cm = {k: set(v) for k, v in (cpx_members or {}).items()}
+            for fid in np.unique(fold_ids):
+                tr_set = {g for g, f in zip(genes, fold_ids) if f != fid}
+                for idx_g, (g, f) in enumerate(zip(genes, fold_ids)):
+                    if f == fid and any(len(cm.get(c, set()) & tr_set) >= 2 for c in gene_to_cpx.get(g, ())):
+                        no_cpx[idx_g] = False
         in_cp = np.array([g in gene_to_cpx for g in genes], dtype=bool)
         for k in z.files:
             if k.endswith("__pred"):
@@ -432,7 +444,7 @@ def main() -> None:
     def _run_one_screen(ds: str) -> Tuple[str, Dict, Optional[Dict], Optional[Dict]]:
         t_s = time.time()
         print(f"\n--- Auditing {ds} ---", flush=True)
-        genes, fold_ids, obs, mu, untouched, in_cp, no_cpx, preds = load_screen_predictions(ds, gene_to_cpx)
+        genes, fold_ids, obs, mu, untouched, in_cp, no_cpx, preds = load_screen_predictions(ds, gene_to_cpx, cpx_members)
         has_cpx = ~no_cpx
         out_cp = ~in_cp
         comp_ids = map_components(genes, gene_to_cpx, cpx_members_set)
@@ -488,9 +500,8 @@ def main() -> None:
         a_obs_all = np.sum(obs_res_c * u_all, axis=1)
 
         for mname, P in sorted(preds.items()):
-            ev_m = evaluate_predictions(P, obs, mu)
-            r_sys = ev_m["r_sys"]
-            r_delta = ev_m["r_delta"]
+            r_sys = pearson_rows(P - mu, obs - mu)
+            r_delta = pearson_rows(P, obs)
             r_orth = mean_orth_pearson_rows(P, obs, mu)
             r_pcent = prediction_centered_pearson_rows(P, obs, mu, fold_ids=fold_ids)
             t20_mse = top_k_de_mse(P, obs, k=20)

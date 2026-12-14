@@ -103,14 +103,19 @@ def run_screen(
     only_fold: Optional[int] = None,
     merge_only: bool = False,
     stage: str = "all",
+    pre2022: bool = False,
 ) -> Dict:
     t0 = time.time()
-    print(f"\n=== OWL-RO + DM-OrthMKL EVALUATION on {dataset} (fold={only_fold}, stage={stage}, merge={merge_only}) ===", flush=True)
+    is_replogle = dataset.startswith("replogle_")
+    use_pre2022 = bool(pre2022 and is_replogle)
+    tag_pre = "_pre2022" if use_pre2022 else ""
+    print(f"\n=== OWL-RO + DM-OrthMKL EVALUATION on {dataset} (pre2022={use_pre2022}, fold={only_fold}, stage={stage}, merge={merge_only}) ===", flush=True)
     is_hek = dataset == "orion_hek293t"
     is_hct = dataset == "orion_hct116"
     is_orion = is_hek or is_hct
     is_ood = dataset == "replogle_k562_gwps_cpx_ood"
-    cache_dir = OUT_DIR / f"owl_dmorth_cache_{dataset}"
+    cache_dir = OUT_DIR / f"owl_dmorth{tag_pre}_cache_{dataset}"
+    go_2022_p = PATHS.go_plus_2025.parent / "go-plus-2022-05-16.json"
 
     omni = PATHS.omnipath if PATHS.omnipath.exists() else None
     if is_orion:
@@ -142,8 +147,12 @@ def run_screen(
                 "inner_seed": 20261212 + fi,
             })
     elif is_ood:
-        ckg = OntologyCKG.load(PATHS.go_plus_2025, PATHS.gaf, PATHS.complex_portal, omni, include_ldefs=True)
-        folds = load_replogle_gwps_cpx_ood_folds(ckg, strong_only=True, allow_test=True, seed=20261208)
+        ckg_split = OntologyCKG.load(PATHS.go_plus_2025, PATHS.gaf, PATHS.complex_portal, omni, include_ldefs=True)
+        folds = load_replogle_gwps_cpx_ood_folds(ckg_split, strong_only=True, allow_test=True, seed=20261208)
+        if use_pre2022:
+            ckg = OntologyCKG.load(go_2022_p, PATHS.gaf, PATHS.complex_portal, omni, gaf_date_cutoff="20220531", include_ldefs=True)
+        else:
+            ckg = ckg_split
         all_u_genes = sorted({g for fl in folds for g in (fl.train_genes + fl.eval_genes)})
         u2i = {g: i for i, g in enumerate(all_u_genes)}
         fold_specs = []
@@ -160,6 +169,8 @@ def run_screen(
             })
     else:
         folds, ckg = load_dataset_and_ckg(dataset)
+        if use_pre2022:
+            ckg = OntologyCKG.load(go_2022_p, PATHS.gaf, PATHS.complex_portal, omni, gaf_date_cutoff="20220531", include_ldefs=True)
         all_u_genes = sorted({g for fl in folds for g in (fl.train_genes + fl.eval_genes)})
         u2i = {g: i for i, g in enumerate(all_u_genes)}
         fold_specs = []
@@ -196,6 +207,7 @@ def run_screen(
                 **blks_owl,
                 **rand5_owl,
                 "flat_non_cpx_goplus": blks_v1["flat_non_cpx_goplus"],
+                "untyped_go": blks_v1["untyped_go"],
             }
             del blks_v1, rand5_owl
         else:
@@ -257,7 +269,7 @@ def run_screen(
 
     RAND5_BLOCKS = [f"rand_grp_{b}" for b in range(5)]
     block_list = (
-        list(OWL_RO_5BLOCKS) + RAND5_BLOCKS + ["owl_go_cpx", "flat_owl_ro_concat", "flat_non_cpx_goplus"]
+        list(OWL_RO_5BLOCKS) + RAND5_BLOCKS + ["owl_go_cpx", "flat_owl_ro_concat", "flat_non_cpx_goplus", "untyped_go"]
         if run_standalone
         else ["complex", "owl_go_cpx_bridged"]
     )
@@ -374,6 +386,11 @@ def run_screen(
             w_2m, a_2m = optimize_mkl_mse(inner_standalone, fold_Ks, Y_tr_top, ["complex", "flat_non_cpx_goplus"])
             K_2m = combine_kernels(K_full, w_2m)
             p_2m = krr_fit_predict(K_2m[:n_tr, :n_tr], K_2m[n_tr:, :n_tr], Y_tr_top, a_2m)
+            if use_pre2022:
+                record("cpx_vs_rest_2block_idf_selfDO", with_do(p_2m), {"fold": fi, "w": w_2m, "alpha": a_2m})
+                a_ug = select_single_alpha_mse(inner_standalone, fold_Ks, Y_tr_top, "untyped_go")
+                p_ug = krr_fit_predict(K_full["untyped_go"][:n_tr, :n_tr], K_full["untyped_go"][n_tr:, :n_tr], Y_tr_top, a_ug)
+                record("untyped_go_krr_selfDO", with_do(p_ug), {"fold": fi, "alpha": a_ug})
             fit_2d = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, ["complex", "flat_non_cpx_goplus"], fit_mse_alpha=False)
             p_2d = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_2d, pred_mse_base=p_2m)
             record("cpx_vs_rest_2block_dmorth_selfDO", with_do(p_2d), {"fold": fi, **fit_2d})
@@ -452,6 +469,8 @@ def run_screen(
             w_tm_b, a_tm_b = optimize_mkl_mse(inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES))
             K_tm_b = combine_kernels(K_full_t, w_tm_b)
             p_tm_b = krr_fit_predict(K_tm_b[:n_tr, :n_tr], K_tm_b[n_tr:, :n_tr], Y_tr_top, a_tm_b)
+            if use_pre2022:
+                record("KRR_PRESAGE_F40_TierMKL_selfDO", with_do(p_tm_b), {"fold": fi, "w": w_tm_b, "alpha": a_tm_b})
             fit_tm = optimize_mkl_dm_orth(inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES), init_block=TIER_NAMES[0], fit_mse_alpha=False)
             p_tm = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tm, pred_mse_base=p_tm_b)
             record("KRR_PRESAGE_F40_TierMKL_DMOrth_selfDO", with_do(p_tm), {"fold": fi, **fit_tm})
@@ -461,6 +480,8 @@ def run_screen(
             w_tmc_b, a_tmc_b = optimize_mkl_mse(inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES) + ["complex_idf"])
             K_tmc_b = combine_kernels(K_full_t, w_tmc_b)
             p_tmc_b = krr_fit_predict(K_tmc_b[:n_tr, :n_tr], K_tmc_b[n_tr:, :n_tr], Y_tr_top, a_tmc_b)
+            if use_pre2022:
+                record("KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", with_do(p_tmc_b), {"fold": fi, "w": w_tmc_b, "alpha": a_tmc_b})
             fit_tmc = optimize_mkl_dm_orth(
                 inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES) + ["complex_idf"], init_block=TIER_NAMES[0], fit_mse_alpha=False
             )
@@ -582,13 +603,14 @@ def run_screen(
             "fold_meta": v_meta[v],
         }
 
-    out_npz = OUT_DIR / f"ckg_owl_dmorth_{dataset}_per_pert.npz"
-    out_pred = OUT_DIR / f"ckg_owl_dmorth_{dataset}_predictions.npz"
-    out_json = OUT_DIR / f"ckg_owl_dmorth_{dataset}.json"
+    out_npz = OUT_DIR / f"ckg_owl_dmorth{tag_pre}_{dataset}_per_pert.npz"
+    out_pred = OUT_DIR / f"ckg_owl_dmorth{tag_pre}_{dataset}_predictions.npz"
+    out_json = OUT_DIR / f"ckg_owl_dmorth{tag_pre}_{dataset}.json"
     np.savez_compressed(out_npz, **npz_metrics)
     np.savez_compressed(out_pred, **npz_preds)
     rep = {
         "dataset": dataset,
+        "pre2022": use_pre2022,
         "n_obs": len(eval_genes_all),
         "n_untouched": int(untouched_arr.sum()),
         "n_in_cp": int(in_cp_arr.sum()),
@@ -626,6 +648,7 @@ def main() -> None:
     ap.add_argument("--fold", type=int, default=None)
     ap.add_argument("--stage", choices=("all", "standalone", "presage"), default="all")
     ap.add_argument("--merge", action="store_true")
+    ap.add_argument("--pre2022", action="store_true", help="Use pre-June-2022 GO-Plus (2022-05-16) and GAF (<=2022-05-31) on Replogle screens.")
     args = ap.parse_args()
     for ds in args.datasets:
         run_screen(
@@ -634,6 +657,7 @@ def main() -> None:
             only_fold=args.fold,
             merge_only=args.merge,
             stage=args.stage,
+            pre2022=args.pre2022,
         )
 
 

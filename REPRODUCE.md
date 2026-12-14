@@ -1,4 +1,4 @@
-# Quick Reproduction Cheat-Sheet (v1.5.0)
+# Quick Reproduction Cheat-Sheet (v1.6.0)
 
 For complete data download links, environment variable configuration (`CKG_DATA_ROOT`, `CKG_EXTERNAL_DIR`, `CKG_RESULTS_DIR`, `CKG_PAPER_DIR`), and directory layout, see [docs/data_and_reproduction.md](docs/data_and_reproduction.md).
 
@@ -15,22 +15,22 @@ sha256sum -c PROSPECTIVE_HCT116_CONTRACT.sha256
 ## 2. Fast Clean-Clone Table, Figure & HCT116 Prediction Audit (Release Archive)
 
 ```bash
-# 1. Per-perturbation metric archives across all 8 screens + exact 85% train-only PIE & PRESAGE + Zo-1 arm
-curl -L -o per_pert_metrics_v1.5.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/per_pert_metrics_v1.5.0.tar.gz
-tar -xzf per_pert_metrics_v1.5.0.tar.gz -C results/confirmatory/
+# 1. Per-perturbation metric archives across all 8 screens (pre-June-2022 Replogle, pre-2024 Nadig/Orion) + 85% train-only PIE & PRESAGE + STRING v12 / Zo-1 + R7 audits
+curl -L -o per_pert_metrics_v1.6.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/per_pert_metrics_v1.6.0.tar.gz
+tar -xzf per_pert_metrics_v1.6.0.tar.gz -C results/confirmatory/
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 
-# 2. Standalone clean-clone HCT116 endpoint, parallel-axis, and per-complex audit (515 MB)
+# 2. Standalone clean-clone HCT116 endpoint, parallel-axis, and per-complex audit (515 MB; ~4 min, no extra per-pert archive required)
 curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/orion_prospective_hct116_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/orion_prospective_hct116_predictions.npz
 uv run python scripts/run_endpoint_audit.py --hct116-only
 
-# 3. Full float16 OWL-RO & DM-OrthMKL predictions across all 8 screens with target & readout gene IDs (729 MB)
-curl -L -o owl_dmorth_predictions_v1.5.0.tar \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/owl_dmorth_predictions_v1.5.0.tar
-tar -xf owl_dmorth_predictions_v1.5.0.tar -C results/confirmatory/
+# 3. Full float16 OWL-RO & DM-OrthMKL predictions across all 8 screens with target & readout gene IDs (pre-June-2022 Replogle, pre-2024 Nadig/Orion)
+curl -L -o owl_dmorth_predictions_v1.6.0.tar \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/owl_dmorth_predictions_v1.6.0.tar
+tar -xf owl_dmorth_predictions_v1.6.0.tar -C results/confirmatory/
 ```
 
 ## 3. Ontology & Biological Sanity Checks
@@ -54,13 +54,21 @@ uv run python scripts/run_presage_reweight_controls.py --orion-dir "$CKG_DATA_RO
 uv run python scripts/run_orion_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/run_hct116_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 
-# Unified IDF core models, OWL-RO / DM-OrthMKL + surgical controls (Rand 5-blk, Eq-norm, p=0),
-# closed-form Zo-1 single-screen arm (STRING v12 exp+db >= 0.7), and full endpoint audit:
+# Unified IDF core models, OWL-RO / DM-OrthMKL + controls (Rand 5-blk, Eq-norm, p=0),
+# plain STRING v12 KRR + reimplemented Zo-1 single-screen arm, on-target/OOD audits, 20-seed Rand 5-blk + asserted go-basic:
 uv run python scripts/run_idf_core_models.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
-for ds in replogle_k562_essential replogle_rpe1_essential nadig_hepg2 nadig_jurkat replogle_k562_gwps replogle_k562_gwps_cpx_ood orion_hek293t orion_hct116; do
+for ds in replogle_k562_essential replogle_rpe1_essential replogle_k562_gwps replogle_k562_gwps_cpx_ood; do
+    uv run python scripts/run_owl_dmorth_confirmatory.py --dataset "$ds" --pre2022
+    uv run python scripts/run_rand5_distribution.py --dataset "$ds" --pre2022
+done
+for ds in nadig_hepg2 nadig_jurkat orion_hek293t orion_hct116; do
     uv run python scripts/run_owl_dmorth_confirmatory.py --dataset "$ds" --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 done
+for ds in nadig_hepg2 nadig_jurkat orion_hct116; do
+    uv run python scripts/run_rand5_distribution.py --dataset "$ds" --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+done
 uv run python scripts/run_zo1_single_screen.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_r7_audits.py --pre2022 --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/run_endpoint_audit.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/eval_frozen_gears_scgpt.py --out-dir results/confirmatory
 uv run python scripts/diagnose_gears_rpe1.py
@@ -81,7 +89,7 @@ uv run python scripts/eval_presage_parity_trainonly.py
 # set PIE_REPO and PIE_PIXI_BIN to your local ArcInstitute/pie clone)
 # followed by exact 85% train-only and train+val kernel evaluation:
 uv run python scripts/eval_pie_matched.py --split-mode train_only
-uv run python scripts/eval_pie_matched.py --split-mode train_val
+uv run python scripts/eval_pie_matched.py --split-mode train_plus_val
 ```
 
 ## 6. Local Pseudobulk Neural Plug-in Sensitivity Tests (GPU Recommended)

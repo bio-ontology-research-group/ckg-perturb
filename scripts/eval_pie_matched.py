@@ -70,8 +70,8 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 METRIC_KEYS = ("r_delta", "r_sys", "r_sys_orth", "r_sys20", "l2", "centroid_acc", "retrieval", "top20_mse")
 
 CTX_META = {
-    "k562": ("replogle_k562_essential", "2025", None),
-    "rpe1": ("replogle_rpe1_essential", "2025", None),
+    "k562": ("replogle_k562_essential", "2022", "20220531"),
+    "rpe1": ("replogle_rpe1_essential", "2022", "20220531"),
     "hepg2": ("nadig_hepg2", "2023", "20231231"),
     "jurkat": ("nadig_jurkat", "2023", "20231231"),
 }
@@ -109,7 +109,12 @@ def eval_context(
     cache_key = f"{go_ver}_{gaf_cut}"
     if cache_key not in ckg_cache:
         omni_p = PATHS.omnipath if PATHS.omnipath.exists() else None
-        go_p = PATHS.go_plus_2025 if go_ver == "2025" else PATHS.go_plus_2023
+        if go_ver == "2022":
+            go_p = PATHS.go_plus_2022
+        elif go_ver == "2023":
+            go_p = PATHS.go_plus_2023
+        else:
+            go_p = PATHS.go_plus_2025
         ckg_cache[cache_key] = OntologyCKG.load(go_p, PATHS.gaf, PATHS.complex_portal, omni_p, gaf_date_cutoff=gaf_cut)
     ckg = ckg_cache[cache_key]
 

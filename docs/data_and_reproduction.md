@@ -21,15 +21,19 @@ sha256sum -c PROSPECTIVE_HCT116_CONTRACT.sha256
 | `CKG_RESULTS_DIR` | `<repo>/results` | Output directory for benchmark JSON/NPZ files |
 | `CKG_PAPER_DIR` | `<repo>/results/paper_exports` | Output directory for LaTeX macros, tables, and vector PDF figures |
 
-Per-resource overrides (`CKG_GO_PLUS_2025`, `CKG_GO_PLUS_2023`, `CKG_GAF`, `CKG_COMPLEX_PORTAL`, `CKG_OMNIPATH`, `CKG_GEARS_DIR`, `CKG_PERTURBSEQ_DIR`, `CKG_NADIG_DIR`, `CKG_STRING_PARQUET`, `CKG_TXPERT_REPO`, `CKG_PRESAGE_CACHE`, `CKG_PERTADAPT_ROOT`, `CKG_HF_GBCELL_DIR`, `CKG_FROZEN_PRED_DIR`) are also supported.
+Per-resource overrides (`CKG_GO_PLUS_2025`, `CKG_GO_PLUS_2023`, `CKG_GO_PLUS_2022`, `CKG_GAF`, `CKG_COMPLEX_PORTAL`, `CKG_OMNIPATH`, `CKG_GEARS_DIR`, `CKG_PERTURBSEQ_DIR`, `CKG_NADIG_DIR`, `CKG_STRING_PARQUET`, `CKG_TXPERT_REPO`, `CKG_PRESAGE_CACHE`, `CKG_PERTADAPT_ROOT`, `CKG_HF_GBCELL_DIR`, `CKG_FROZEN_PRED_DIR`) are also supported.
 
 Expected layout under `$CKG_DATA_ROOT` and `$CKG_EXTERNAL_DIR`:
 
 ```text
 $CKG_DATA_ROOT/
 ├── go/
-│   ├── go-plus-2025-10-10-elk.json         # ELK-classified GO-Plus (Replogle screens)
-│   └── go-plus-2023-11-15-elk.json         # Pre-2024 GO-Plus (Nadig & Orion screens)
+│   ├── go-plus-2022-05-16.json             # Pre-June-2022 GO-Plus (primary Replogle screens)
+│   ├── go-basic-2022-05-16.json            # Pre-June-2022 asserted go-basic (ablation)
+│   ├── go-plus-2023-11-15-elk.json         # Pre-2024 GO-Plus (Nadig & Orion screens)
+│   ├── go-basic-2023-11-15.json            # Pre-2024 asserted go-basic (ablation)
+│   └── go-plus-2025-10-10-elk.json         # Legacy sensitivity snapshot
+```
 ├── complexes/
 │   ├── goa_human.gaf.gz                    # Human Gene Ontology Annotations (GAF 2.2)
 │   └── complexportal_9606.tsv              # EBI Complex Portal human complexes (9606.tsv)
@@ -58,12 +62,12 @@ $CKG_EXTERNAL_DIR/
 
 Exact SHA256 digests of every input file and pinned upstream repository commits are recorded in [`docs/INPUT_MANIFEST.sha256`](INPUT_MANIFEST.sha256), and all eight split definitions (`replogle_{k562,rpe1}_essential_seed{1,2}.json`, `nadig_{hepg2,jurkat}_contract.json`, `orion_hek293t_5fold.json`, `orion_hct116_5fold.json`) are bundled under [`manifests/splits/`](../manifests/splits/).
 
-1. **GO-Plus OWL releases (ELK-classified JSON):**
-   - Official Gene Ontology releases: `https://release.geneontology.org/2025-10-10/ontology/extensions/go-plus.owl` and `https://release.geneontology.org/2023-11-15/ontology/extensions/go-plus.owl`, classified with ROBOT (`robot reason --reasoner ELK --input go-plus.owl convert --format json --output go-plus-*-elk.json`).
-   - **Edge-only GO-Plus ablation (excluding all logical definitions):** Loads the same dated JSON with `include_ldefs=False`, reading only `edges` and excluding all `logicalDefinitionAxioms` from `part_of`, `occurs_in`, and regulatory maps. Note that `go.obo` (`2025-10-10`) already contains 9,878 intra-GO `intersection_of` definitions (all retained inside GO-Plus, which adds 11,402 further definitions); the edge-only ablation removes all logical definitions to isolate their full contribution.
+1. **GO-Plus and asserted `go-basic` OWL/JSON releases:**
+   - Official Gene Ontology releases: `https://release.geneontology.org/2022-05-16/ontology/extensions/go-plus.json` (`go-plus-2022-05-16.json`, pre-June-2022 Replogle primary), `https://release.geneontology.org/2022-05-16/ontology/go-basic.json`, `https://release.geneontology.org/2023-11-15/ontology/extensions/go-plus.owl` (classified with ELK via ROBOT), `https://release.geneontology.org/2023-11-15/ontology/go-basic.json`, and `https://release.geneontology.org/2025-10-10/ontology/extensions/go-plus.owl` (legacy sensitivity).
+   - **Asserted-only `go-basic` ablation:** Loads `go-basic-{2022-05-16,2023-11-15}.json` with `include_ldefs=False`, removing all ELK cross-ontology logical definitions and bridge projections.
 2. **Human GAF (`goa_human.gaf.gz`):**
    - Official Gene Ontology release archive: `https://release.geneontology.org/2026-03-01/annotations/goa_human.gaf.gz` (generated `2026-03-04`, SHA256 pinned in `INPUT_MANIFEST.sha256`). `NOT` qualifiers and `ND` evidence codes are excluded.
-   - **Temporal restriction:** Nadig HepG2/Jurkat (May 2024 preprint) and prospective Orion HEK293T (2025) use pre-2024 `go-plus-2023-11-15` and GAF rows dated `<= 20231231`. Replogle K562/RPE1 include an additional sensitivity check (`ckg_pert_pre2022_gaf`) using `go-plus-2023-11-15` and GAF rows dated `<= 20220531`.
+   - **Temporal restriction:** All primary Replogle ontology and Tier-MKL evaluations (Tables 1--3) use pre-June-2022 `go-plus-2022-05-16.json` and GAF rows dated `<= 20220531`. Nadig HepG2/Jurkat (May 2024 preprint) and X-Atlas/Orion HEK293T/HCT116 (2025) use pre-2024 `go-plus-2023-11-15-elk.json` and GAF rows dated `<= 20231231`.
 3. **Human Complex Portal (`9606.tsv`):**
    - EBI Complex Portal human TSV (`https://ftp.ebi.ac.uk/pub/databases/intact/complex/current/complextab/9606.tsv`, pinned snapshot of 2,229 human complexes, SHA256 in `INPUT_MANIFEST.sha256`; direct PMID search confirmed zero Replogle `35688146` and zero Nadig `40259084` citations).
 4. **Replogle et al. (2022) Perturb-seq (`doi:10.1016/j.cell.2022.05.013`):**
@@ -92,29 +96,29 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
 
 ---
 
-## 3. Clean-Clone Table, Figure & Prediction Audit (Using Release `v1.5.0` Archives)
+## 3. Clean-Clone Table, Figure & Prediction Audit (Using Release `v1.6.0` Archives)
 
-Per-perturbation metric archives (`per_pert_metrics_v1.5.0.tar.gz`), full HCT116 float16 predictions (`orion_prospective_hct116_predictions.npz`, 515 MB), and full 8-screen float16 `OWL-RO`/`DM-OrthMKL` predictions with target and readout gene IDs (`owl_dmorth_predictions_v1.5.0.tar`, 729 MB) are published as GitHub Release assets alongside tag `v1.5.0` so any clean clone can independently verify every table, figure, HCT116 endpoint/parallel-axis/per-complex audit, and new-method prediction rescore without retraining GPU models:
+Per-perturbation metric archives (`per_pert_metrics_v1.6.0.tar.gz`), full HCT116 float16 predictions (`orion_prospective_hct116_predictions.npz`, 515 MB), and full 8-screen float16 `OWL-RO`/`DM-OrthMKL` predictions with target and readout gene IDs (`owl_dmorth_predictions_v1.6.0.tar`, pre-June-2022 Replogle and pre-2024 Nadig/Orion) are published as GitHub Release assets alongside tag `v1.6.0` so any clean clone can independently verify every table, figure, standalone ~4-minute HCT116 endpoint/parallel-axis/per-complex audit (requiring no separate `per_pert` file), and prediction rescore without retraining GPU models:
 
 ```bash
-# 1. Download and extract per-perturbation metric archives from GitHub Release v1.5.0
-curl -L -o per_pert_metrics_v1.5.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/per_pert_metrics_v1.5.0.tar.gz
-tar -xzf per_pert_metrics_v1.5.0.tar.gz -C results/confirmatory/
+# 1. Download and extract per-perturbation metric archives from GitHub Release v1.6.0
+curl -L -o per_pert_metrics_v1.6.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/per_pert_metrics_v1.6.0.tar.gz
+tar -xzf per_pert_metrics_v1.6.0.tar.gz -C results/confirmatory/
 
 # 2. Recompile all statistics, component-clustered intervals, LaTeX tables, and vector PDF figures
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 
-# 3. Standalone clean-clone HCT116 prediction, parallel-axis, and per-complex audit (515 MB)
+# 3. Standalone clean-clone HCT116 prediction, parallel-axis, and per-complex audit (515 MB; ~4 min)
 curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/orion_prospective_hct116_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/orion_prospective_hct116_predictions.npz
 uv run python scripts/run_endpoint_audit.py --hct116-only
 
-# 4. Full 8-screen float16 OWL-RO & DM-OrthMKL prediction archive with target/readout IDs (729 MB)
-curl -L -o owl_dmorth_predictions_v1.5.0.tar \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/owl_dmorth_predictions_v1.5.0.tar
-tar -xf owl_dmorth_predictions_v1.5.0.tar -C results/confirmatory/
+# 4. Full 8-screen float16 OWL-RO & DM-OrthMKL prediction archive with target/readout IDs
+curl -L -o owl_dmorth_predictions_v1.6.0.tar \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/owl_dmorth_predictions_v1.6.0.tar
+tar -xf owl_dmorth_predictions_v1.6.0.tar -C results/confirmatory/
 ```
 
 Remaining legacy raw prediction arrays (~1.4 GB) will be archived on Zenodo prior to camera-ready release.

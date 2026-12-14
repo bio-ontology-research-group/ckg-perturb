@@ -22,7 +22,7 @@ CKG_PAPER_DIR
     ``../paper/ckg`` directory exists).
 
 Per-resource overrides are also supported: ``CKG_GO_PLUS_2025``,
-``CKG_GO_PLUS_2023``, ``CKG_GAF``, ``CKG_COMPLEX_PORTAL``, ``CKG_OMNIPATH``,
+``CKG_GO_PLUS_2023``, ``CKG_GO_PLUS_2022``, ``CKG_GAF``, ``CKG_COMPLEX_PORTAL``, ``CKG_OMNIPATH``,
 ``CKG_GEARS_DIR``, ``CKG_PERTURBSEQ_DIR``, ``CKG_NADIG_DIR``,
 ``CKG_STRING_PARQUET``, ``CKG_TXPERT_REPO``, ``CKG_PRESAGE_CACHE``,
 ``CKG_PERTADAPT_ROOT``, ``CKG_HF_GBCELL_DIR``, and ``CKG_FROZEN_PRED_DIR``.
@@ -61,6 +61,7 @@ class CKGPaths:
     results_dir: Path
     go_plus_2025: Path
     go_plus_2023: Path
+    go_plus_2022: Path
     gaf: Path
     complex_portal: Path
     omnipath: Path
@@ -96,6 +97,10 @@ def get_paths() -> CKGPaths:
     go_plus_2023 = _env_or(
         "CKG_GO_PLUS_2023",
         [data_root / "go/go-plus-2023-11-15-elk.json"],
+    )
+    go_plus_2022 = _env_or(
+        "CKG_GO_PLUS_2022",
+        [data_root / "go/go-plus-2022-05-16.json"],
     )
     gaf = _env_or(
         "CKG_GAF",
@@ -167,6 +172,7 @@ def get_paths() -> CKGPaths:
         results_dir=results_dir,
         go_plus_2025=go_plus_2025,
         go_plus_2023=go_plus_2023,
+        go_plus_2022=go_plus_2022,
         gaf=gaf,
         complex_portal=complex_portal,
         omnipath=omnipath,

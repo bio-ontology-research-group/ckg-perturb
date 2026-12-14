@@ -99,9 +99,14 @@ def main() -> None:
     t0 = time.time()
 
     omni_p = PATHS.omnipath if PATHS.omnipath.exists() else None
-    ckg = OntologyCKG.load(PATHS.go_plus_2025, PATHS.gaf, PATHS.complex_portal, omni_p)
+    ckg = OntologyCKG.load(PATHS.go_plus_2022, PATHS.gaf, PATHS.complex_portal, omni_p, gaf_date_cutoff="20220531")
 
-    out_report: Dict = {"protocol": "exact_85pct_train_only_presage_parity", "datasets": {}}
+    out_report: Dict = {
+        "protocol": "exact_85pct_train_only_presage_parity",
+        "go_release": str(PATHS.go_plus_2022.name),
+        "gaf_date_cutoff": "20220531",
+        "datasets": {},
+    }
     npz_payload: Dict[str, np.ndarray] = {}
 
     for ds in args.datasets:

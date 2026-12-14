@@ -1,7 +1,7 @@
 #!/bin/bash
+# Submit with your cluster's GPU partition/QoS, e.g.:
+#   sbatch --partition=<gpu-partition> --qos=<qos> scripts/pie_retrain_4cl.sbatch
 #SBATCH --job-name=pie_4cl
-#SBATCH --partition=pi-hohndor
-#SBATCH --qos=pi-hohndor
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=96G

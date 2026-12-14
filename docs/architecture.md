@@ -1,10 +1,10 @@
-# Architecture and Mathematical Specification (`v1.5.0`)
+# Architecture and Mathematical Specification (`v1.6.0`)
 
-This document details mean-orthogonalized evaluation ($r_{\mathrm{sys}}^{\perp}$), tie-corrected retrieval, the `OWL-RO` five-block ontology kernel with explicit pre-IDF projection weights, parallel-locked `DM-OrthMKL`, surgical isolation controls (`OWL-RO Eq-norm`, `Rand 5-blk OWL-RO`, untempered `DM-Orth p=0`), multi-source `Tier-MKL`, the closed-form Zo-1 single-screen arm on STRING v12, earlier ontology baselines/ablations, on-target knockdown shift, and local pseudobulk neural plug-in interfaces implemented in `ckg_perturb`.
+This document details mean-orthogonalized evaluation ($r_{\mathrm{sys}}^{\perp}$), off-target-masked evaluation ($r_{\mathrm{sys},\mathrm{off}}^{\perp}$), tie-corrected retrieval, the `OWL-RO` five-block ontology kernel with explicit pre-IDF projection weights, parallel-locked `DM-OrthMKL`, controlled ablations (`OWL-RO Eq-norm`, 20-seed `Rand 5-blk OWL-RO`, asserted `go-basic`, untempered `DM-Orth p=0`), multi-source `Tier-MKL`, plain STRING v12 KRR and the reimplemented Zo-1 single-screen arm, earlier ontology baselines/ablations, on-target knockdown shift, and local pseudobulk neural plug-in interfaces implemented in `ckg_perturb`.
 
 ---
 
-## 0. `v1.5.0` Core Methods (`r_sys_orth`, `OWL-RO`, `DM-OrthMKL`, Surgical Controls, and Zo-1 Arm)
+## 0. `v1.6.0` Core Methods (`r_sys_orth`, Off-Target Masking, `OWL-RO`, `DM-OrthMKL`, Controls, and STRING v12 / Zo-1 Arm)
 
 1. **Mean-orthogonalized residual correlation & tie-corrected retrieval (`ckg_perturb/metrics.py::mean_orth_pearson_rows`, `retrieval_score`, `evaluate_predictions`):**
    Let $\hat{u} = (\mu_{\mathrm{tr}} - \bar{\mu}_{\mathrm{tr}}\mathbf{1}) / \|\mu_{\mathrm{tr}} - \bar{\mu}_{\mathrm{tr}}\mathbf{1}\|_2$ and $P_{\perp}(v) = (v - \bar{v}\mathbf{1}) - \langle v - \bar{v}\mathbf{1}, \hat{u}\rangle \hat{u}$. Then
@@ -26,8 +26,8 @@ This document details mean-orthogonalized evaluation ($r_{\mathrm{sys}}^{\perp}$
    - Fits zero-intercept directional KRR $\hat{D}_{\mathrm{te}} = K_{\mathrm{te,tr}}^{\perp}(K_{\mathrm{tr,tr}}^{\perp} + \alpha^{\perp} I)^{-1} Z_{\mathrm{tr}}(p)$ and reconstructs $\hat{Y}_{\mathrm{DM}} = \hat{Y}_{\mathrm{MSE}}^{\parallel} + \beta_0 P_{\perp}(\hat{D}_{\mathrm{te}})$ with zero-intercept inner-OOF L2 amplitude $\beta_0 \ge 0$.
    - Unit tests (`tests/test_ckg_perturb.py`) verify both pre-shift invariants explicitly: (i) exact `<1e-12` parallel lock against an independent MSE-MKL baseline when `w_dir != w_mse`, and (ii) exact `0.000` pre-shift orthogonal residual for unannotated test genes ($K_{\mathrm{te,tr}}^{\perp} = 0$). Applying the post-hoc on-target shift alters only coordinate $\hat{Y}_{g,g}$ when $g$ belongs to the scored readout set.
 
-4. **Closed-Form Zo-1 Single-Screen Arm (`scripts/run_zo1_single_screen.py`):**
-   Because the official Zo-1 HuggingFace repository (`https://huggingface.co/zolabs/zo1`) is gated (`gated: auto`, HTTP 401 anonymously), we implement Equations (7)–(9) of Brilli & Georgila (arXiv:2612.04139v2) directly on public STRING v12 detailed links using strictly the `experimental` and `database` channels combined via STRING's prior-adjusted noisy-OR formula ($\ge 0.7$, top $m=32$ training neighbors, $\mu=0.1$, $\lambda=10$, rank $r=128$, plus matched on-target shift), alongside matched `string_v12_expdb_krr_selfDO`.
+4. **Plain STRING v12 KRR and Reimplemented Zo-1 Single-Screen Arm (`scripts/run_zo1_single_screen.py`):**
+   Because the official Zo-1 HuggingFace repository (`https://huggingface.co/zolabs/zo1`) is gated (`gated: auto`, HTTP 401 anonymously), we implement Equations (7)–(9) of Brilli & Georgila (arXiv:2612.04139v2) on public STRING v12 detailed links using the `experimental` and `database` channels combined via STRING's prior-adjusted noisy-OR formula ($\ge 0.7$, top $m=32$ training neighbors, $\mu=0.1$, $\lambda=10$, rank $r=128$, plus matched on-target shift), alongside plain `string_v12_expdb_krr_selfDO` (KRR on the same normalized STRING v12 graph).
 
 ---
 
