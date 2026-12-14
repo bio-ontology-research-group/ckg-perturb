@@ -1,5 +1,5 @@
 """Generate publication-quality vector PDF figures for the ISMB/ECCB 2027 Bioinformatics
-manuscript (paper-ismb2027/figures/fig1..fig3.pdf) directly from verified JSON outputs (v1.4.0).
+manuscript (paper-ismb2027/figures/fig1..fig3.pdf) directly from verified JSON outputs (v1.5.0).
 
 Design principles:
   - Unified visual grammar: Okabe-Ito colorblind-safe palette, clean sans-serif typography,
@@ -159,18 +159,18 @@ def make_fig1_method():
     )
     box(
         axA, 3.72, 1.56, 3.25, 1.04,
-        "Complex-Targeted GO-Plus Bridges\n"
+        "Heuristic GO-Plus Complex Bridges\n"
         "RO:0002588 / 2590 / 2592 / 4009\n"
         "BOP1, NMD3, LSG1 -> GO:0015934\n"
-        "(large ribosomal subunit)",
+        "(pre-IDF weight 0.6; ancestors 0.3)",
         fc="#E6F7F1", ec=C_TEAL, lw=1.0, fs=5.3, ha="left",
     )
     box(
         axA, 3.72, 0.34, 3.25, 1.08,
         "RO-Qualifier Partition (IDF)\n"
         "Isolates noisy spatial annotations;\n"
-        "matched against Flat OWL-RO union\n"
-        "(exact same features, 1 flat block)",
+        "matched against Flat, Eq-norm &\n"
+        "block-size-matched Rand 5-blk",
         fc="#FAFAFA", ec=C_GRAY, lw=0.85, ls="--", fs=5.25, ha="left", tc=C_DARK,
     )
 
@@ -197,20 +197,20 @@ def make_fig1_method():
     arrow(axA, 7.05, 0.90, 7.37, 1.20, color=C_PURPLE, lw=0.95)
     arrow(axA, 7.05, 0.62, 7.37, 0.58, color=C_GRAY, lw=0.95)
 
-    # Panel B: DM-OrthMKL & Zero-Shrinkage-Inflation Guarantee
+    # Panel B: Parallel-locked DM-OrthMKL
     axB.text(
         0.0, 4.08,
-        "b   Zero-shrinkage-inflation DM-OrthMKL: separating target-specific orthogonal direction from mean-axis scale",
+        "b   Parallel-locked DM-OrthMKL: preserving independent MSE-MKL mean-axis scale while tuning orthogonal direction",
         fontsize=7.3, fontweight="bold", color=C_DARK, va="top",
     )
 
     box(
         axB, 0.08, 2.02, 4.10, 1.56,
         "Orthogonal Residual Decomposition\n"
-        "$y_i - \\mu_{\\mathrm{tr}} = \\bar{r}_i\\mathbf{1} + \\alpha_i \\hat{u} + y_i^{\\perp}$\n"
+        "$y_i - \\mu_{\\mathrm{tr}} = \\bar{r}_i\\mathbf{1} + a_i \\hat{u} + y_i^{\\perp}$\n"
         "• Standard $r_{\\mathrm{sys}}$ rewards shrinkage along $-\\mu_{\\mathrm{tr}}$\n"
         "  (No-change $p=0$ scores 0.024\u20130.177)\n"
-        "• $r_{\\mathrm{sys}}^{\\perp}$ projects out $\\hat{u} = \\mu_{\\mathrm{tr}}/\\|\\mu_{\\mathrm{tr}}\\|_2$ (exact 0 null)",
+        "• $r_{\\mathrm{sys}}^{\\perp}$: partial corr. removing $\\hat{u}$ (exact 0 null)",
         fc="#FFF3E6", ec=C_ORANGE, lw=1.05, fs=5.35, ha="left",
     )
     box(
@@ -225,33 +225,33 @@ def make_fig1_method():
 
     box(
         axB, 4.75, 2.25, 4.45, 1.33,
-        "1. Locked MSE Parallel Path\n"
-        "Fit exact inner-CV MSE MKL $\\hat{Y}_{\\mathrm{MSE}}$\n"
-        "Lock $\\hat{Y}_{\\mathrm{DM}}^{\\parallel} \\equiv \\hat{Y}_{\\mathrm{MSE}}^{\\parallel}$\n"
-        "$\\Rightarrow$ Zero shrinkage inflation along $-\\mu_{\\mathrm{tr}}$",
+        "1. Locked Independent MSE Parallel Path\n"
+        "Fit independent MSE-MKL baseline $\\hat{Y}_{\\mathrm{MSE}}$\n"
+        "Lock $\\hat{Y}_{\\mathrm{DM}}^{\\parallel} \\equiv \\hat{Y}_{\\mathrm{MSE}}^{\\parallel}$ ($<10^{-12}$)\n"
+        "even when $\\gamma^{\\perp} \\neq \\gamma^{\\mathrm{MSE}}$ (pre-shift)",
         fc="#F5F7FA", ec=C_DARK, lw=1.0, fs=5.35, ha="left",
     )
     box(
         axB, 4.75, 0.42, 4.45, 1.54,
         "2. Power-Tempered Orthogonal Direction Path\n"
-        "$Z_i = y_i^{\\perp} / (\\|y_i^{\\perp}\\|_2 + \\tau_0)^p - \\bar{Z}$, $p \\in [0, 1]$\n"
-        "Select $(\\gamma^{\\perp}, \\alpha^{\\perp}, p)$ via closed-form inner-CV\n"
-        "maximizing $r_{\\mathrm{sys}}^{\\perp}$ (Cholesky cached); fit 1-param\n"
-        "zero-intercept L2 scale $\\beta_0 \\geq 0$ on OOF $P_{\\perp}(\\hat{D})$",
+        "$z_i(p) = y_i^{\\perp} / (\\|y_i^{\\perp}\\|_2 + \\tau_0)^p - \\bar{z}(p)$, $p \\in [0, 1]$\n"
+        "Select $(\\gamma^{\\perp}, \\alpha^{\\perp}, p)$ via inner-CV $r_{\\mathrm{sys}}^{\\perp}$\n"
+        "(isolated vs untempered $p=0$ control);\n"
+        "fit zero-intercept L2 scale $\\beta_0 \\geq 0$ on OOF",
         fc="#E6F7F1", ec=C_TEAL, lw=1.15, fs=5.3, ha="left",
     )
 
     box(
         axB, 9.75, 0.42, 4.55, 3.16,
-        "Reconstruction & Guarantees\n\n"
+        "Reconstruction & Pre-Shift Invariants\n\n"
         "$\\hat{Y}_{\\mathrm{DM}} = \\hat{Y}_{\\mathrm{MSE}}^{\\parallel} + \\beta_0 P_{\\perp}(\\hat{D}_{\\mathrm{te}})$\n"
         "+ training-median on-target shift\n\n"
-        "• Exact 0 orthogonal signal for\n"
-        "  unannotated targets ($K_{\\mathrm{te,tr}}=0$)\n"
-        "• Preserves MSE calibration & boosts\n"
-        "  retrieval across 5/5 active screens\n"
-        "• SNR boundary: MSE wins when\n"
-        "  inner-CV $r_{\\mathrm{sys}}^{\\perp} \\leq 0.05$ (HEK/HCT)",
+        "• Exact parallel lock to MSE-MKL\n"
+        "  baseline before on-target replacement\n"
+        "• Exact 0 pre-shift orthogonal output\n"
+        "  for unannotated targets ($K_{\\mathrm{te,tr}}^{\\perp}=0$)\n"
+        "• Exploratory on Orion holdouts:\n"
+        "  MSE led standalone on HEK/HCT",
         fc="#E6F2FA", ec=C_BLUE, lw=1.2, fs=5.4, ha="left",
     )
 
@@ -262,8 +262,8 @@ def make_fig1_method():
     arrow(axB, 9.28, 1.18, 9.66, 1.45, color=C_TEAL, lw=1.15)
     axB.text(
         0.08, 0.04,
-        "Nadig and X-Atlas/Orion (HEK293T, HCT116) use pre-2024 GO-Plus (2023-11-15) and GAF ($\\leq$2023-12-31); OWL-RO and DM-OrthMKL were prototyped only on active development folds.",
-        fontsize=5.2, color=C_GRAY,
+        "Nadig and Orion (HEK293T, HCT116) use pre-2024 GO-Plus/GAF; all $r_{\\mathrm{sys}}^{\\perp}$, OWL-RO, DM-OrthMKL, and Zo-1 analyses are exploratory (Orion contracts registered on $r_{\\mathrm{sys}}$).",
+        fontsize=5.1, color=C_GRAY,
     )
 
     fig.subplots_adjust(left=0.01, right=0.99, top=0.98, bottom=0.02)
@@ -287,9 +287,9 @@ def make_fig2_sota(master: dict, slice_key: str = "untouched"):
         ("go_lsa_svd_krr_selfDO", "GO-Plus SVD-128", "#88BBDD"),
         ("genepert_ridge_selfDO", "GenePert ridge", "#CC8800"),
         ("untyped_go_krr_selfDO", "Untyped GO KRR", C_SKY),
-        ("flat_concat_idf_selfDO", "Flat concat IDF", "#7799AA"),
         ("cpx_vs_rest_2block_idf_selfDO", "Complex | GO 2-blk IDF", "#3388CC"),
-        ("flat_owl_ro_concat_dmorth_selfDO", "Flat OWL-RO (DM)", "#9988AA"),
+        ("zo1_string_v12_op_selfDO", "Zo-1 arm (STRv12)", "#AA7744"),
+        ("rand_5blk_owl_mse_selfDO", "Rand 5-blk (MSE)", "#9988AA"),
         ("owl_ro_5blk_mse_selfDO", "OWL-RO 5-blk (MSE)", "#005599"),
         ("owl_ro_5blk_dmorth_selfDO", "OWL-Orth (OWL-RO+DM)", C_BLUE),
         ("KRR_PRESAGE_Knowledge_35_selfDO", "PRESAGE KRR K35", "#CC5500"),
@@ -380,7 +380,7 @@ def make_fig3_ablations_biology(master: dict):
     # Panel A: Controlled 2x2 factorial ablations across all 8 screens (OOD uses full 5-fold CV)
     ax = axes[0]
     abl_specs = [
-        ("O_OWL5MSE_vs_FlatOWLMSE", "OWL-RO vs Flat (MSE)", C_SKY),
+        ("O_OWL5MSE_vs_Rand5MSE", "OWL-RO vs Rand 5-blk", C_SKY),
         ("O_OWLOrth_vs_2blkIDF", "OWL-Orth vs 2-blk IDF", C_BLUE),
         ("O_TierMKL_OWLOrth_vs_TierMKL", "Tier+OWL-Orth vs Tier", C_TEAL),
         ("O_TierMKL_OWLOrth_vs_TierMKLCpxIDF", "Tier+OWL-Orth vs +CpxIDF", C_ORANGE),
@@ -410,7 +410,7 @@ def make_fig3_ablations_biology(master: dict):
     ax.set_xticklabels([DS_COMPACT[d] for d in ds_keys], rotation=32, ha="right", fontsize=5.8)
     ax.set_ylabel("Paired $\\Delta r_{\\mathrm{sys}}^{\\perp}$ (95% CI)")
     ax.set_ylim(ymin_s, ymax_s)
-    ax.set_title("a  Factorial ablations (all 8 screens)", loc="left", fontsize=7.0, pad=4)
+    ax.set_title("a  Exploratory ablations (8 screens)", loc="left", fontsize=7.0, pad=4)
     ax.legend(frameon=False, fontsize=4.35, ncol=2, loc="upper right", bbox_to_anchor=(1.01, 1.01), columnspacing=0.35, handletextpad=0.25, handlelength=0.85)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 

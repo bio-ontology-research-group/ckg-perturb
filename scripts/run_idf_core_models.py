@@ -528,7 +528,7 @@ def main() -> None:
     ap.add_argument(
         "--orion-dir",
         type=Path,
-        default=Path(os.environ.get("CKG_ORION_DIR", "/mnt/data/u/hohndor/ckg_perturb/data/orion/preprocessed")),
+        default=Path(os.environ.get("CKG_ORION_DIR", str(PATHS.data_root / "orion" / "preprocessed"))),
     )
     ap.add_argument("--fold", type=int, default=None)
     ap.add_argument("--merge", action="store_true")

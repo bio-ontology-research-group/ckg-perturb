@@ -126,6 +126,13 @@ def load_screen_predictions(
                 preds[k[6:]] = z[k].astype(np.float64)
         if "mkl_goplus_no_vi_selfDO" in preds and "ckg_pert_idf_selfDO" not in preds:
             preds["ckg_pert_idf_selfDO"] = preds["mkl_goplus_no_vi_selfDO"]
+        owl_hct_p = CONF_DIR / "ckg_owl_dmorth_orion_hct116_predictions.npz"
+        if owl_hct_p.exists():
+            z_owl = np.load(owl_hct_p, allow_pickle=True)
+            if [str(g) for g in z_owl["genes"]] == genes:
+                for k in z_owl.files:
+                    if k.startswith("pred__") and k[6:] not in preds:
+                        preds[k[6:]] = z_owl[k].astype(np.float64)
         preds["no_change"] = np.zeros_like(obs)
         return genes, fold_ids, obs, mu, untouched, in_cp, no_cpx, preds
 
@@ -374,10 +381,22 @@ def main() -> None:
     ap.add_argument(
         "--presage-work-dir",
         type=Path,
-        default=Path("/mnt/data/u/hohndor/ckg_perturb/presage_official_work"),
+        default=PATHS.results_dir / "presage_official_work",
+    )
+    ap.add_argument(
+        "--datasets",
+        nargs="+",
+        default=None,
+        help="Subset of screens to audit (default: all 8 screens).",
+    )
+    ap.add_argument(
+        "--hct116-only",
+        action="store_true",
+        help="Audit only orion_hct116 using released orion_prospective_hct116_predictions.npz.",
     )
     args = ap.parse_args()
     t0 = time.time()
+    screens_to_run = ["orion_hct116"] if args.hct116_only else (args.datasets if args.datasets else list(SCREENS_8))
 
     cpx_names, cpx_members, gene_to_cpx, cpx_members_set = load_complex_portal_info()
     print(f"Loaded Complex Portal names={len(cpx_names)}, complexes={len(cpx_members)}, genes={len(gene_to_cpx)}", flush=True)
@@ -445,11 +464,41 @@ def main() -> None:
             "full_no_cpx": no_cpx,
         }
 
+        # Add deterministic constant off-axis control (orthogonal to mu_tr per fold)
+        rng_off = np.random.default_rng(20261213)
+        off_pred = np.zeros_like(obs)
+        for fid in np.unique(fold_ids):
+            m_f = fold_ids == fid
+            mu_f0 = mu[m_f][0]
+            mc = mu_f0 - mu_f0.mean()
+            u_f = mc / max(float(np.linalg.norm(mc)), 1e-12)
+            v = rng_off.normal(size=obs.shape[1])
+            v = v - v.mean()
+            v = v - float(v @ u_f) * u_f
+            v = v / max(float(np.linalg.norm(v)), 1e-12)
+            off_pred[m_f] = mu_f0[None, :] + 0.1 * v[None, :]
+        preds["const_off_axis"] = off_pred
+
+        # Observed parallel projection along unit centered train_mean per perturbation
+        mc_all = mu - mu.mean(axis=1, keepdims=True)
+        mc_n = np.linalg.norm(mc_all, axis=1, keepdims=True)
+        u_all = np.where(mc_n > 1e-12, mc_all / np.maximum(mc_n, 1e-300), 0.0)
+        obs_res = obs - mu
+        obs_res_c = obs_res - obs_res.mean(axis=1, keepdims=True)
+        a_obs_all = np.sum(obs_res_c * u_all, axis=1)
+
         for mname, P in sorted(preds.items()):
-            r_sys = evaluate_predictions(P, obs, mu)["r_sys"]
+            ev_m = evaluate_predictions(P, obs, mu)
+            r_sys = ev_m["r_sys"]
+            r_delta = ev_m["r_delta"]
             r_orth = mean_orth_pearson_rows(P, obs, mu)
             r_pcent = prediction_centered_pearson_rows(P, obs, mu, fold_ids=fold_ids)
             t20_mse = top_k_de_mse(P, obs, k=20)
+            retr = compute_fold_retrieval(P, obs, fold_ids)
+            # Parallel projection along unit centered train_mean (diagnoses shrinkage vs target-dependent mean-axis skill)
+            p_res = P - mu
+            p_res_c = p_res - p_res.mean(axis=1, keepdims=True)
+            a_hat = np.sum(p_res_c * u_all, axis=1)
             # Within-out_cp prediction centering (strictly checks target-specific signal among non-members)
             r_pcent_out = np.zeros(len(genes), dtype=np.float64)
             if out_cp.any():
@@ -458,26 +507,41 @@ def main() -> None:
                 )
             metrics_m[mname] = {
                 "r_sys": r_sys,
+                "r_delta": r_delta,
                 "r_sys_orth": r_orth,
                 "r_sys_pcent": r_pcent,
                 "r_sys_pcent_out": r_pcent_out,
                 "top20_mse": t20_mse,
+                "retrieval": retr,
             }
             npz_out[f"{mname}__r_sys"] = r_sys.astype(np.float32)
+            npz_out[f"{mname}__r_delta"] = r_delta.astype(np.float32)
             npz_out[f"{mname}__r_sys_orth"] = r_orth.astype(np.float32)
             npz_out[f"{mname}__r_sys_pcent"] = r_pcent.astype(np.float32)
             npz_out[f"{mname}__top20_mse"] = t20_mse.astype(np.float32)
+            npz_out[f"{mname}__retrieval"] = retr.astype(np.float32)
 
             msum = {}
             for sname, smask in strata_masks.items():
                 if not smask.any():
                     continue
+                ah_s, ao_s = a_hat[smask], a_obs_all[smask]
+                corr_a = (
+                    float(np.corrcoef(ah_s, ao_s)[0, 1])
+                    if (np.std(ah_s) > 1e-12 and np.std(ao_s) > 1e-12)
+                    else 0.0
+                )
                 msum[sname] = {
                     "n": int(smask.sum()),
                     "r_sys": float(r_sys[smask].mean()),
+                    "r_delta": float(r_delta[smask].mean()),
                     "r_sys_orth": float(r_orth[smask].mean()),
                     "r_sys_pcent": float(r_pcent[smask].mean()),
                     "top20_mse": float(t20_mse[smask].mean()),
+                    "retrieval": float(retr[smask].mean()),
+                    "mean_a_hat": float(ah_s.mean()),
+                    "mean_a_obs": float(ao_s.mean()),
+                    "corr_a_hat_a_obs": corr_a,
                 }
             if out_cp.any():
                 msum["within_out_cp_pcent"] = float(r_pcent_out[out_cp].mean())
@@ -597,8 +661,8 @@ def main() -> None:
         return ds, scr_res, hct_aud, pc_res
 
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        for ds, scr_res, hct_aud, pc_res in ex.map(_run_one_screen, SCREENS_8):
+    with ThreadPoolExecutor(max_workers=min(4, len(screens_to_run))) as ex:
+        for ds, scr_res, hct_aud, pc_res in ex.map(_run_one_screen, screens_to_run):
             report["screens"][ds] = scr_res
             if hct_aud is not None:
                 report["hct116_registered_audit"] = hct_aud
@@ -607,11 +671,14 @@ def main() -> None:
 
     # Across-screen Holm-Bonferroni for core contrasts (5 active screens on featured_all and full_all)
     active_5 = [
-        "replogle_k562_essential",
-        "replogle_rpe1_essential",
-        "nadig_hepg2",
-        "nadig_jurkat",
-        "replogle_k562_gwps",
+        ds for ds in (
+            "replogle_k562_essential",
+            "replogle_rpe1_essential",
+            "nadig_hepg2",
+            "nadig_jurkat",
+            "replogle_k562_gwps",
+        )
+        if ds in report["screens"]
     ]
     for cid, _, _ in core_contrasts:
         for scope_name in ("featured_all", "featured_in_cp", "featured_out_cp", "featured_has_cpx", "featured_no_cpx", "full_all", "full_in_cp", "full_out_cp"):
@@ -628,11 +695,11 @@ def main() -> None:
                 for ds, ph in zip(avail, adj):
                     report["screens"][ds]["contrasts"][cid]["scopes"][scope_name][mkey]["p_holm_active5"] = float(ph)
 
-    if args.presage_work_dir.exists():
+    if (not args.hct116_only) and args.presage_work_dir.exists():
         print("\n--- Auditing Official Genentech/PRESAGE CSVs (r_sys_orth) ---", flush=True)
         report["official_presage_audit"] = audit_official_presage(args.presage_work_dir, gene_to_cpx, cpx_members_set)
 
-    out_json = CONF_DIR / "endpoint_audit_summary.json"
+    out_json = CONF_DIR / ("endpoint_audit_hct116_only.json" if args.hct116_only else "endpoint_audit_summary.json")
     out_json.write_text(json.dumps(report, indent=2))
     print(f"\nSaved {out_json} in {time.time() - t0:.1f}s", flush=True)
 

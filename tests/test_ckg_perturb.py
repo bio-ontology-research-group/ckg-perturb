@@ -800,19 +800,38 @@ def test_dm_orth_zero_shrinkage_inflation_and_unannotated_zero():
         })
 
     fit = optimize_mkl_dm_orth(inner_splits, fold_Ks, Y_tr, ["b1", "b2"])
-    P_dm = predict_dm_orth(K_full, n_tr, Y_tr, fit)
+    # Independently fit MSE-MKL baseline with intentionally distinct block weights
+    w_mse_indep = {"b1": 0.2, "b2": 2.0}
+    K_mse_indep = combine_kernels(K_full, w_mse_indep)
+    P_mse_base = krr_fit_predict(K_mse_indep[:n_tr, :n_tr], K_mse_indep[n_tr:, :n_tr], Y_tr, 1.0)
+    P_dm = predict_dm_orth(K_full, n_tr, Y_tr, fit, pred_mse_base=P_mse_base)
 
-    # Exact MSE parallel component guarantee: <P_dm - mu_tr, u_hat> == <P_mse - mu_tr, u_hat>
+    # Exact MSE parallel component guarantee against the INDEPENDENT MSE-MKL baseline (pre-shift)
     mu_tr = Y_tr.mean(axis=0)
-    K_dir = combine_kernels(K_full, fit["w_dir"])
-    P_mse = krr_fit_predict(K_dir[:n_tr, :n_tr], K_dir[n_tr:, :n_tr], Y_tr, fit["alpha_mse"])
     P_dm_orth, a_dm, rb_dm, _ = project_mean_decomp(P_dm, mu_tr)
-    _, a_mse, rb_mse, _ = project_mean_decomp(P_mse, mu_tr)
-    assert np.allclose(a_dm, a_mse, atol=1e-10)
-    assert np.allclose(rb_dm, rb_mse, atol=1e-10)
+    _, a_mse, rb_mse, _ = project_mean_decomp(P_mse_base, mu_tr)
+    assert np.allclose(a_dm, a_mse, atol=1e-12)
+    assert np.allclose(rb_dm, rb_mse, atol=1e-12)
 
-    # Unannotated test rows (K_te = 0) must have identically zero orthogonal component
+    # Pre-shift unannotated test rows (K_te = 0) must have identically zero orthogonal component
     assert np.allclose(P_dm_orth[-3:], 0.0, atol=1e-12)
+
+
+def test_retrieval_score_tie_and_zero_null():
+    from ckg_perturb.metrics import retrieval_score
+
+    rng = np.random.default_rng(20261213)
+    obs = rng.normal(size=(15, 60))
+    # Zero (no-change) and constant predictions must receive exact chance score 0.5, not 1.0
+    assert np.allclose(retrieval_score(np.zeros_like(obs), obs), 0.5, atol=1e-12)
+    const_pred = np.broadcast_to(obs.mean(axis=0, keepdims=True), obs.shape).copy()
+    # Constant across genes (zero row variance) -> exact 0.5
+    assert np.allclose(retrieval_score(np.full_like(obs, 3.14), obs), 0.5, atol=1e-12)
+    # Identical non-constant row vector for every target -> average score across targets is exact 0.5
+    r_const = retrieval_score(const_pred, obs)
+    assert abs(float(np.mean(r_const)) - 0.5) < 1e-12
+    # Exact recovery gives 1.0
+    assert np.allclose(retrieval_score(obs, obs), 1.0, atol=1e-12)
 
 
 def test_owl_ro_block_extraction():

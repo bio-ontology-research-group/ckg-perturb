@@ -68,8 +68,8 @@ Dataclass encapsulating an ELK-classified GO-Plus ontology graph, human GAF anno
   Applies power tempering $z_i(p) = y_i^{\perp}/(\|y_i^{\perp}\|_2 + \tau_0)^p - \bar{z}(p)$ with noise-floor stabilizer $\tau_0 = \mathrm{tau\_frac} \cdot \mathrm{median}_k \|y_k^{\perp}\|_2$.
 - **`optimize_mkl_dm_orth(inner_splits, fold_Ks, Y_train, block_order, ...) -> Dict`**  
   Two-pass Cholesky-cached coordinate search maximizing exact 3-fold inner-CV $r_{\mathrm{sys}}^{\perp}$ over block weights $\gamma^{\perp}$, ridge $\alpha^{\perp}$, and power $p \in \{0, 0.25, 0.5, 0.75, 1\}$, returning optimal hyperparameters and zero-intercept inner-OOF amplitude $\beta_0 \ge 0$.
-- **`predict_dm_orth(K_train, K_eval_train, Y_train, pred_mse_eval, dm_fit) -> np.ndarray`**  
-  Reconstructs $\hat{Y}_{\mathrm{DM}} = \hat{Y}_{\mathrm{MSE}}^{\parallel} + \beta_0 P_{\perp}(\hat{D}_{\mathrm{te}})$, locking the parallel mean-axis component identically to MSE KRR and yielding exact `0.000` orthogonal residual for unannotated test genes.
+- **`predict_dm_orth(K_full, n_tr, Y_train, fit, pred_mse_base=None) -> np.ndarray`**  
+  Reconstructs $\hat{Y}_{\mathrm{DM}} = \hat{Y}_{\mathrm{MSE}}^{\parallel} + \beta_0 P_{\perp}(\hat{D}_{\mathrm{te}})$. When `pred_mse_base` (from an independently fitted MSE-MKL baseline) is passed, locks the parallel-plus-constant component identically (`<1e-12` discrepancy pre-shift) even when directional and MSE block weights differ, and yields exact `0.000` pre-shift orthogonal residual for unannotated test genes ($K_{\mathrm{te,tr}}^{\perp} = 0$).
 - **`krr_fit_predict(K_train, K_eval_train, Y_train, alpha) -> np.ndarray`**  
   Closed-form kernel ridge regression with $10^4$ intercept offset.
 - **`ahlmann_eltze_lpm_fit_predict(Y_train_full, Y_train_top, train_genes, eval_genes, readout_genes_full, inner_splits, ...) -> np.ndarray`**  
@@ -77,7 +77,7 @@ Dataclass encapsulating an ELK-classified GO-Plus ontology graph, human GAF anno
 - **`compute_complex_component_ids(genes, gene_complexes) -> List[str]`**  
   Computes Complex Portal connected-component cluster IDs across all perturbations so shared macromolecular subunits are resampled together in paired inference on every screen.
 - **`make_random_feature_partition(flat_concat_dict, genes, n_groups=7, block_sizes=None, seed=20261208) -> Dict[str, Dict[str, Dict[str, float]]]`**  
-  Membership-preserving random partition of `flat_concat_goplus` into 7 equal-expressiveness MKL blocks for the random 7-group semantic-typing control.
+  Membership-preserving random partition of a flat union feature dictionary into `n_groups` equal-size or exact `block_sizes`-matched MKL blocks for semantic-partitioning controls (7-block CKG and 5-block `Rand 5-blk OWL-RO`).
 - **`make_component_grouped_inner_splits(train_genes, component_ids, n_folds=3, seed=20261208) -> List[Tuple[np.ndarray, np.ndarray]]`**  
   Groups inner 3-fold CV splits atomically by Complex Portal connected components for zero-mate OOD hyperparameter selection.
 - **`apply_self_knockdown_intervention(preds, eval_genes, readout_genes_top, train_genes, Y_train_top) -> np.ndarray`**  
@@ -106,8 +106,10 @@ Dataclass containing `name`, `train_genes`, `eval_genes`, `readout_genes`, `top_
   Computes mean-orthogonalized residual correlation $r_{\mathrm{sys}}^{\perp}$ (Eq. 1), projecting out the unit centered training-mean vector $\hat{u}$ so both the constant training mean and no-change ($\hat{y}_i = 0$) score exact `0.000`.
 - **`prediction_centered_pearson_rows(pred_delta, obs_delta, train_mean_delta) -> np.ndarray`**  
   Prediction-centered residual correlation used in the GEARS mean-shift bias diagnosis.
+- **`retrieval_score(pred_delta, obs_delta) -> np.ndarray`**  
+  Fold-scoped Pearson-delta retrieval with exact mid-rank fractional tie credit (`(strict_wins + 0.5 * ties) / (n - 1)` excluding self, treating undefined zero-variance correlations as `0.0`), assigning exact chance score `0.500` to constant or zero predictions.
 - **`evaluate_predictions(pred_delta, obs_delta, train_mean_delta) -> dict[str, np.ndarray]`**  
-  Returns per-perturbation vectors for `r_sys_orth`, `r_sys`, `r_sys20` (top-20 largest $|\tilde{y}|$ residual readouts), `r_delta`, `l2`, `centroid_acc`, `retrieval`, and `top20_mse` (top-20 largest $|y|$ control-subtracted readouts).
+  Returns per-perturbation vectors for `r_sys_orth`, `r_sys`, `r_sys20` (top-20 largest $|\tilde{y}|$ residual readouts), `r_delta`, `l2`, `centroid_acc`, `retrieval` (fractional tie credit), and `top20_mse` (top-20 largest $|y|$ control-subtracted readouts).
 - **`summarize_metrics(m, mask=None) -> dict[str, float]`**  
   Computes finite means across all observations or a boolean stratum mask (e.g., `noCPX` or `untouched`).
 - **`paired_gene_bootstrap(vals_a, vals_b, clusters, n_boot=5000, seed=20261208) -> dict[str, float]`**  

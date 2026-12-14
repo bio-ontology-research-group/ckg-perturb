@@ -1,0 +1,82 @@
+{
+  "dataset": "replogle_k562_gwps_cpx_ood",
+  "note": "Local implementation of Brilli & Georgila (arXiv:2612.04139v2) single-screen Eqs. 7-9 on STRING v12 exp+db >= 0.7 top-32 (huggingface.co/zolabs/zo1 is gated: auto).",
+  "n_obs": 3646,
+  "n_untouched": 730,
+  "mean_eval_string_v12_coverage": 0.6420741492380255,
+  "elapsed_sec": 38.6,
+  "summary": {
+    "zo1_string_v12_raw_selfDO": {
+      "all": {
+        "r_sys_orth": 0.1606581004051732,
+        "r_sys": 0.16461972398042415,
+        "r_delta": 0.2530683391771103,
+        "top20_mse": 0.06593833020627166,
+        "retrieval": 0.6226201611212582
+      },
+      "untouched_all": {
+        "r_sys_orth": 0.14577739377306398,
+        "r_sys": 0.14909864699801495,
+        "r_delta": 0.23586862804191278,
+        "top20_mse": 0.06935841698394851,
+        "retrieval": 0.6270928462709284
+      },
+      "has_cpx": {},
+      "no_cpx": {
+        "r_sys_orth": 0.1606581004051732,
+        "r_sys": 0.16461972398042415,
+        "r_delta": 0.2530683391771103,
+        "top20_mse": 0.06593833020627166,
+        "retrieval": 0.6226201611212582
+      }
+    },
+    "zo1_string_v12_op_selfDO": {
+      "all": {
+        "r_sys_orth": 0.18568112246340227,
+        "r_sys": 0.24234122632542587,
+        "r_delta": 0.27072638768891605,
+        "top20_mse": 0.06563131661182361,
+        "retrieval": 0.6199196138640177
+      },
+      "untouched_all": {
+        "r_sys_orth": 0.16241976510317413,
+        "r_sys": 0.22068936669469935,
+        "r_delta": 0.25166737361521363,
+        "top20_mse": 0.06907377817844457,
+        "retrieval": 0.6161752823345924
+      },
+      "has_cpx": {},
+      "no_cpx": {
+        "r_sys_orth": 0.18568112246340227,
+        "r_sys": 0.24234122632542587,
+        "r_delta": 0.27072638768891605,
+        "top20_mse": 0.06563131661182361,
+        "retrieval": 0.6199196138640177
+      }
+    },
+    "string_v12_expdb_krr_selfDO": {
+      "all": {
+        "r_sys_orth": 0.19386595425608735,
+        "r_sys": 0.25328206563546807,
+        "r_delta": 0.28472817792151556,
+        "top20_mse": 0.064498340601042,
+        "retrieval": 0.6205613215807037
+      },
+      "untouched_all": {
+        "r_sys_orth": 0.1708130006785102,
+        "r_sys": 0.22974142903055353,
+        "r_delta": 0.2643304653177152,
+        "top20_mse": 0.06933335986778062,
+        "retrieval": 0.6157957043801793
+      },
+      "has_cpx": {},
+      "no_cpx": {
+        "r_sys_orth": 0.19386595425608735,
+        "r_sys": 0.25328206563546807,
+        "r_delta": 0.28472817792151556,
+        "top20_mse": 0.064498340601042,
+        "retrieval": 0.6205613215807037
+      }
+    }
+  }
+}

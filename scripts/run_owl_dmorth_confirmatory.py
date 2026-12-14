@@ -54,6 +54,7 @@ from ckg_perturb.models import (
     idf_cosine_kernel,
     krr_fit_predict,
     make_component_grouped_inner_splits,
+    make_random_feature_partition,
     optimize_mkl_dm_orth,
     optimize_mkl_mse,
     predict_dm_orth,
@@ -181,8 +182,22 @@ def run_screen(
         blks_owl = ckg.extract_owl_ro_blocks(all_u_genes)
         if run_standalone:
             blks_v1 = ckg.extract_ckg_v1_blocks(all_u_genes)
-            blks_u = {**blks_owl, "flat_non_cpx_goplus": blks_v1["flat_non_cpx_goplus"]}
-            del blks_v1
+            owl_block_sizes = [
+                len({k for g in all_u_genes for k in blks_owl[b].get(g, ())}) for b in OWL_RO_5BLOCKS
+            ]
+            rand5_owl = make_random_feature_partition(
+                all_u_genes,
+                blks_owl["flat_owl_ro_concat"],
+                n_groups=5,
+                seed=20261213,
+                block_sizes=owl_block_sizes,
+            )
+            blks_u = {
+                **blks_owl,
+                **rand5_owl,
+                "flat_non_cpx_goplus": blks_v1["flat_non_cpx_goplus"],
+            }
+            del blks_v1, rand5_owl
         else:
             blks_u = {"complex": blks_owl["complex"], "owl_go_cpx_bridged": blks_owl["owl_go_cpx_bridged"]}
     else:
@@ -200,6 +215,7 @@ def run_screen(
     in_owl_cpx_all: List[bool] = []
     no_cpx_all: List[bool] = []
     untouched_all: List[bool] = []
+    readout_genes_ref: Optional[List[str]] = None
 
     go_cpx_set = ckg.owl_protein_complex_classes()
 
@@ -227,6 +243,8 @@ def run_screen(
                     untouched_all.extend(zf["untouched_mask"].astype(bool).tolist())
                     obs_all.append(zf["obs_delta"])
                     mu_all.append(zf["train_mean_delta"])
+                    if readout_genes_ref is None and "readout_genes" in zf.files:
+                        readout_genes_ref = [str(g) for g in zf["readout_genes"]]
                 for v, mlist in jm.items():
                     v_metrics.setdefault(v, {mk: [] for mk in METRIC_KEYS})
                     for mk in METRIC_KEYS:
@@ -237,8 +255,9 @@ def run_screen(
     else:
         run_specs = [fs for fs in fold_specs if only_fold is None or fs["fold_i"] == only_fold]
 
+    RAND5_BLOCKS = [f"rand_grp_{b}" for b in range(5)]
     block_list = (
-        list(OWL_RO_5BLOCKS) + ["owl_go_cpx", "flat_owl_ro_concat", "flat_non_cpx_goplus"]
+        list(OWL_RO_5BLOCKS) + RAND5_BLOCKS + ["owl_go_cpx", "flat_owl_ro_concat", "flat_non_cpx_goplus"]
         if run_standalone
         else ["complex", "owl_go_cpx_bridged"]
     )
@@ -255,6 +274,8 @@ def run_screen(
         Y_ev_top = fs["D_eval_top"]
         tr_mean = Y_tr_top.mean(axis=0)
         top_readouts = fs["top_readouts"]
+        if readout_genes_ref is None:
+            readout_genes_ref = list(top_readouts)
 
         obs_all.append(Y_ev_top.astype(np.float16))
         mu_all.append(np.broadcast_to(tr_mean[None, :], Y_ev_top.shape).astype(np.float32))
@@ -316,6 +337,29 @@ def run_screen(
             record("owl_ro_5blk_mse", p_om, {"fold": fi, "w": w_om, "alpha": a_om})
             record("owl_ro_5blk_mse_selfDO", with_do(p_om), {"fold": fi, "w": w_om, "alpha": a_om})
 
+            # 1b. Fixed equal-weight block-normalized OWL_RO_5BLOCKS (isolates block norm from MKL weight tuning)
+            w_eq = {b: 1.0 for b in OWL_RO_5BLOCKS}
+            K_eq = combine_kernels(K_full, w_eq)
+            eq_folds = []
+            for k_i, (itr, iva) in enumerate(inner_standalone):
+                K_tr_eq = sum(fold_Ks[k_i][b][0] for b in OWL_RO_5BLOCKS) / float(len(OWL_RO_5BLOCKS))
+                K_va_eq = sum(fold_Ks[k_i][b][1] for b in OWL_RO_5BLOCKS) / float(len(OWL_RO_5BLOCKS))
+                eq_folds.append({"eq": (K_tr_eq, K_va_eq, np.ones(len(itr)), np.ones(len(iva)))})
+            a_eq = select_single_alpha_mse(inner_standalone, eq_folds, Y_tr_top, "eq")
+            p_eq = krr_fit_predict(K_eq[:n_tr, :n_tr], K_eq[n_tr:, :n_tr], Y_tr_top, a_eq)
+            record("owl_ro_5blk_eqnorm_mse_selfDO", with_do(p_eq), {"fold": fi, "w": w_eq, "alpha": a_eq})
+            del K_eq, eq_folds
+
+            # 1c. Information-identical randomized 5-block partition (exact feature content, block sizes, & 5-weight tuning budget)
+            w_r5, a_r5 = optimize_mkl_mse(inner_standalone, fold_Ks, Y_tr_top, RAND5_BLOCKS)
+            K_r5 = combine_kernels(K_full, w_r5)
+            p_r5 = krr_fit_predict(K_r5[:n_tr, :n_tr], K_r5[n_tr:, :n_tr], Y_tr_top, a_r5)
+            record("rand_5blk_owl_mse_selfDO", with_do(p_r5), {"fold": fi, "w": w_r5, "alpha": a_r5})
+            fit_r5d = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, RAND5_BLOCKS, fit_mse_alpha=False)
+            p_r5d = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_r5d, pred_mse_base=p_r5)
+            record("rand_5blk_owl_dmorth_selfDO", with_do(p_r5d), {"fold": fi, **fit_r5d})
+            del K_r5
+
             # 2. Strict information-matched flat union control under MSE
             a_fl = select_single_alpha_mse(inner_standalone, fold_Ks, Y_tr_top, "flat_owl_ro_concat")
             p_fl = krr_fit_predict(
@@ -326,25 +370,38 @@ def run_screen(
             )
             record("flat_owl_ro_concat_mse_selfDO", with_do(p_fl), {"fold": fi, "alpha": a_fl})
 
-            # 3. DM-OrthMKL on existing 2-block Complex | flat GO (IDF)
-            fit_2d = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, ["complex", "flat_non_cpx_goplus"])
-            p_2d = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_2d)
+            # 3. DM-OrthMKL on existing 2-block Complex | flat GO (IDF), parallel-locked to its MSE baseline
+            w_2m, a_2m = optimize_mkl_mse(inner_standalone, fold_Ks, Y_tr_top, ["complex", "flat_non_cpx_goplus"])
+            K_2m = combine_kernels(K_full, w_2m)
+            p_2m = krr_fit_predict(K_2m[:n_tr, :n_tr], K_2m[n_tr:, :n_tr], Y_tr_top, a_2m)
+            fit_2d = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, ["complex", "flat_non_cpx_goplus"], fit_mse_alpha=False)
+            p_2d = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_2d, pred_mse_base=p_2m)
             record("cpx_vs_rest_2block_dmorth_selfDO", with_do(p_2d), {"fold": fi, **fit_2d})
+            del K_2m
 
-            # 4. Strict information-matched flat union control under DM-OrthMKL
-            fit_fd = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, ["flat_owl_ro_concat"])
-            p_fd = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_fd)
+            # 4. Strict information-matched flat union control under DM-OrthMKL (parallel-locked to p_fl)
+            fit_fd = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, ["flat_owl_ro_concat"], fit_mse_alpha=False)
+            p_fd = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_fd, pred_mse_base=p_fl)
             record("flat_owl_ro_concat_dmorth_selfDO", with_do(p_fd), {"fold": fi, **fit_fd})
 
-            # 5. Ablation: OWL_RO_5BLOCKS WITHOUT GO-Plus complex-targeted bridges under DM-OrthMKL
+            # 5. Ablation: OWL_RO_5BLOCKS WITHOUT GO-Plus complex-targeted bridges under DM-OrthMKL (parallel-locked to its MSE baseline)
             nobridge_blocks = ["complex", "owl_go_cpx", "gaf_bp_up", "gaf_mf", "gaf_loc"]
-            fit_nb = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, nobridge_blocks)
-            p_nb = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_nb)
+            w_nbm, a_nbm = optimize_mkl_mse(inner_standalone, fold_Ks, Y_tr_top, nobridge_blocks)
+            K_nbm = combine_kernels(K_full, w_nbm)
+            p_nbm = krr_fit_predict(K_nbm[:n_tr, :n_tr], K_nbm[n_tr:, :n_tr], Y_tr_top, a_nbm)
+            fit_nb = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, nobridge_blocks, fit_mse_alpha=False)
+            p_nb = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_nb, pred_mse_base=p_nbm)
             record("owl_ro_nobridge_dmorth_selfDO", with_do(p_nb), {"fold": fi, **fit_nb})
+            del K_nbm
 
-            # 6. CKG-Orth standalone: OWL_RO_5BLOCKS + DM-OrthMKL
-            fit_od = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, list(OWL_RO_5BLOCKS))
-            p_od = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_od)
+            # 5b. Untempered (power=0) correlation-selected DM-OrthMKL control (isolates power tempering from orthogonal MKL)
+            fit_od_p0 = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, list(OWL_RO_5BLOCKS), powers=(0.0,), fit_mse_alpha=False)
+            p_od_p0 = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_od_p0, pred_mse_base=p_om)
+            record("owl_ro_5blk_dmorth_p0_selfDO", with_do(p_od_p0), {"fold": fi, **fit_od_p0})
+
+            # 6. OWL-Orth standalone: OWL_RO_5BLOCKS + DM-OrthMKL (exact parallel lock to p_om)
+            fit_od = optimize_mkl_dm_orth(inner_standalone, fold_Ks, Y_tr_top, list(OWL_RO_5BLOCKS), fit_mse_alpha=False)
+            p_od = predict_dm_orth(K_full, n_tr, Y_tr_top, fit_od, pred_mse_base=p_om)
             record("owl_ro_5blk_dmorth", p_od, {"fold": fi, **fit_od})
             record("owl_ro_5blk_dmorth_selfDO", with_do(p_od), {"fold": fi, **fit_od})
 
@@ -391,27 +448,49 @@ def run_screen(
             record("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO", with_do(p_tco), {"fold": fi, "w": w_tco, "alpha": a_tco})
             del K_tco
 
-            # 7b. Tier-MKL alone under DM-OrthMKL (zero new sources; matched init_block=TIER_NAMES[0])
-            fit_tm = optimize_mkl_dm_orth(inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES), init_block=TIER_NAMES[0])
-            p_tm = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tm)
+            # 7b. Tier-MKL alone under DM-OrthMKL (parallel-locked to Tier-MKL MSE baseline)
+            w_tm_b, a_tm_b = optimize_mkl_mse(inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES))
+            K_tm_b = combine_kernels(K_full_t, w_tm_b)
+            p_tm_b = krr_fit_predict(K_tm_b[:n_tr, :n_tr], K_tm_b[n_tr:, :n_tr], Y_tr_top, a_tm_b)
+            fit_tm = optimize_mkl_dm_orth(inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES), init_block=TIER_NAMES[0], fit_mse_alpha=False)
+            p_tm = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tm, pred_mse_base=p_tm_b)
             record("KRR_PRESAGE_F40_TierMKL_DMOrth_selfDO", with_do(p_tm), {"fold": fi, **fit_tm})
+            del K_tm_b
 
-            # 7c. Tier-MKL + IDF Complex Portal under DM-OrthMKL
+            # 7c. Tier-MKL + IDF Complex Portal under DM-OrthMKL (parallel-locked to Tier-MKL+CpxIDF MSE)
+            w_tmc_b, a_tmc_b = optimize_mkl_mse(inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES) + ["complex_idf"])
+            K_tmc_b = combine_kernels(K_full_t, w_tmc_b)
+            p_tmc_b = krr_fit_predict(K_tmc_b[:n_tr, :n_tr], K_tmc_b[n_tr:, :n_tr], Y_tr_top, a_tmc_b)
             fit_tmc = optimize_mkl_dm_orth(
-                inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES) + ["complex_idf"], init_block=TIER_NAMES[0]
+                inner_tier, tier_folds, Y_tr_top, list(TIER_NAMES) + ["complex_idf"], init_block=TIER_NAMES[0], fit_mse_alpha=False
             )
-            p_tmc = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tmc)
+            p_tmc = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tmc, pred_mse_base=p_tmc_b)
             record("KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_DMOrth_selfDO", with_do(p_tmc), {"fold": fi, **fit_tmc})
+            del K_tmc_b
 
-            # 7d. Tier-MKL + CKG-Orth (Complex Portal + OWL Complex/Bridges + DM-OrthMKL)
+            # 7c2. Tier-MKL + OWL-RO untempered (power=0) correlation-selected DM-OrthMKL control (parallel-locked to p_tco)
+            fit_tmco_p0 = optimize_mkl_dm_orth(
+                inner_tier,
+                tier_folds,
+                Y_tr_top,
+                list(TIER_NAMES) + ["complex_idf", "owl_cpx_br"],
+                init_block=TIER_NAMES[0],
+                powers=(0.0,),
+                fit_mse_alpha=False,
+            )
+            p_tmco_p0 = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tmco_p0, pred_mse_base=p_tco)
+            record("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_p0_selfDO", with_do(p_tmco_p0), {"fold": fi, **fit_tmco_p0})
+
+            # 7d. Tier-MKL + OWL-Orth (Complex Portal + OWL Complex/Bridges + DM-OrthMKL, parallel-locked to p_tco)
             fit_tmco = optimize_mkl_dm_orth(
                 inner_tier,
                 tier_folds,
                 Y_tr_top,
                 list(TIER_NAMES) + ["complex_idf", "owl_cpx_br"],
                 init_block=TIER_NAMES[0],
+                fit_mse_alpha=False,
             )
-            p_tmco = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tmco)
+            p_tmco = predict_dm_orth(K_full_t, n_tr, Y_tr_top, fit_tmco, pred_mse_base=p_tco)
             record("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", with_do(p_tmco), {"fold": fi, **fit_tmco})
 
             del K_full_t, tier_folds
@@ -446,6 +525,7 @@ def run_screen(
             "untouched_mask": np.array(untouched_all, dtype=bool),
             "obs_delta": np.vstack(obs_all),
             "train_mean_delta": np.vstack(mu_all),
+            "readout_genes": np.array(readout_genes_ref or [], dtype=object),
         }
         for v, md in v_metrics.items():
             for mk in METRIC_KEYS:
@@ -483,6 +563,7 @@ def run_screen(
         "untouched_mask": untouched_arr,
         "obs_delta": np.vstack(obs_all),
         "train_mean_delta": np.vstack(mu_all),
+        "readout_genes": np.array(readout_genes_ref or [], dtype=object),
     }
     for v, md in v_metrics.items():
         cat = {mk: np.concatenate(md[mk]) for mk in METRIC_KEYS}
@@ -540,7 +621,7 @@ def main() -> None:
     ap.add_argument(
         "--orion-dir",
         type=Path,
-        default=Path(os.environ.get("CKG_ORION_DIR", "/mnt/data/u/hohndor/ckg_perturb/data/orion/preprocessed")),
+        default=Path(os.environ.get("CKG_ORION_DIR", str(PATHS.data_root / "orion" / "preprocessed"))),
     )
     ap.add_argument("--fold", type=int, default=None)
     ap.add_argument("--stage", choices=("all", "standalone", "presage"), default="all")

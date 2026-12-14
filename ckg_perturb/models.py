@@ -589,16 +589,29 @@ def make_random_feature_partition(
     flat_concat: Dict[str, Dict[str, float]],
     n_groups: int = 7,
     seed: int = 20261208,
+    block_sizes: Optional[List[int]] = None,
 ) -> Dict[str, Dict[str, Dict[str, float]]]:
     """Membership-preserving random partition of concatenated features into ``n_groups`` blocks.
 
-    Keeps every gene-to-feature membership and numerical value identical to the
-    7 semantic CKG blocks while destroying semantic block assignments.
+    Keeps every gene-to-feature membership and numerical value identical while
+    destroying semantic block assignments. When ``block_sizes`` is given, assigns
+    exact feature counts matching the target semantic blocks.
     """
     all_keys = sorted({k for g in genes for k in flat_concat.get(g, ())})
     rng = np.random.default_rng(seed)
     perm = rng.permutation(len(all_keys))
-    key_to_grp = {all_keys[idx]: int(pos % n_groups) for pos, idx in enumerate(perm)}
+    if block_sizes is not None:
+        assert len(block_sizes) == n_groups and sum(block_sizes) == len(all_keys), (
+            f"block_sizes {block_sizes} (sum={sum(block_sizes)}) != len(all_keys)={len(all_keys)}"
+        )
+        key_to_grp: Dict[str, int] = {}
+        off = 0
+        for b, sz in enumerate(block_sizes):
+            for idx in perm[off : off + sz]:
+                key_to_grp[all_keys[idx]] = b
+            off += sz
+    else:
+        key_to_grp = {all_keys[idx]: int(pos % n_groups) for pos, idx in enumerate(perm)}
     out: Dict[str, Dict[str, Dict[str, float]]] = {
         f"rand_grp_{b}": {g: {} for g in genes} for b in range(n_groups)
     }
@@ -801,6 +814,7 @@ def optimize_mkl_dm_orth(
     grid: Tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0),
     passes: int = 2,
     init_block: Optional[str] = None,
+    fit_mse_alpha: bool = True,
 ) -> Dict:
     """Direction-Magnitude Orthogonalized MKL (DM-OrthMKL) with zero mean-direction shrinkage inflation.
 
@@ -820,7 +834,10 @@ def optimize_mkl_dm_orth(
         mu_in = Y_train[itr].mean(axis=0)
         Y_tr_o, _, _, u_in = project_mean_decomp(Y_train[itr], mu_in)
         Y_va_o, _, _, _ = project_mean_decomp(Y_train[iva], mu_in)
-        fold_data.append((itr, iva, mu_in, Y_tr_o, Y_va_o, u_in))
+        yvo_n = np.linalg.norm(Y_va_o, axis=1, keepdims=True)
+        yvo_valid = yvo_n.ravel() > 1e-12
+        Y_va_unit = np.where(yvo_n > 1e-12, Y_va_o / np.maximum(yvo_n, 1e-300), 0.0)
+        fold_data.append((itr, iva, mu_in, Y_tr_o, Y_va_o, u_in, Y_va_unit, yvo_valid))
 
     cho_cache: Dict[Tuple, List[Dict[float, Tuple[np.ndarray, bool, np.ndarray]]]] = {}
 
@@ -831,7 +848,7 @@ def optimize_mkl_dm_orth(
             if len(cho_cache) >= 2:
                 cho_cache.clear()
             flist = []
-            for (itr, _iva, _mu_in, _Yto, _Yvo, _u), fk in zip(fold_data, fold_Ks):
+            for (itr, _iva, _mu_in, _Yto, _Yvo, _u, _Yvu, _yvv), fk in zip(fold_data, fold_Ks):
                 K_tr, K_va = combine_inner_fold(fk, wdict, cos_norm=False)
                 n_i = len(itr)
                 diag = np.arange(n_i)
@@ -849,7 +866,7 @@ def optimize_mkl_dm_orth(
 
     def _get_z_list(power: float) -> List[np.ndarray]:
         if power not in z_cache:
-            z_cache[power] = [temper_orth_targets(Y_tr_o, power) for (_itr, _iva, _mu, Y_tr_o, _Yvo, _u) in fold_data]
+            z_cache[power] = [temper_orth_targets(Y_tr_o, power) for (_itr, _iva, _mu, Y_tr_o, _Yvo, _u, _Yvu, _yvv) in fold_data]
         return z_cache[power]
 
     def eval_dir_oof(wdict: Dict[str, float], power: float, alphas: Tuple[float, ...]) -> Tuple[float, float, np.ndarray]:
@@ -858,16 +875,23 @@ def optimize_mkl_dm_orth(
         flist = _get_cho_list(wdict, alphas)
         zlist = _get_z_list(power)
         oof_by_a = {a: np.zeros_like(Y_train) for a in alphas}
-        for (_itr, iva, _mu_in, _Yto, _Yvo, _u), adict, Z_tr in zip(fold_data, flist, zlist):
+        for (_itr, iva, _mu_in, _Yto, _Yvo, _u, _Yvu, _yvv), adict, Z_tr in zip(fold_data, flist, zlist):
             for a in alphas:
                 c, low, K_va = adict[a]
                 oof_by_a[a][iva] = K_va @ cho_solve((c, low), Z_tr, check_finite=False)
         best_r, best_a, best_oof = -1e9, alphas[0], oof_by_a[alphas[0]]
         for a in alphas:
-            r_all = np.zeros(n_tr, dtype=np.float64)
-            for _itr, iva, mu_in, _Yto, _Yvo, _u in fold_data:
-                r_all[iva] = mean_orth_pearson_rows(oof_by_a[a][iva] + mu_in[None, :], Y_train[iva], mu_in)
-            sc = float(r_all.mean())
+            r_sum = 0.0
+            for _itr, iva, _mu_in, _Yto, _Yvo, u_in, Y_va_unit, yvo_valid in fold_data:
+                Dv = oof_by_a[a][iva]
+                Dv = Dv - Dv.mean(axis=1, keepdims=True)
+                if np.linalg.norm(u_in) > 1e-12:
+                    Dv = Dv - np.outer(Dv @ u_in, u_in)
+                dn = np.linalg.norm(Dv, axis=1)
+                valid = (dn > 1e-12) & yvo_valid
+                dots = np.sum(Dv * Y_va_unit, axis=1)
+                r_sum += float(np.sum(np.where(valid, dots / np.maximum(dn, 1e-300), 0.0)))
+            sc = r_sum / float(n_tr)
             if sc > best_r:
                 best_r, best_a, best_oof = sc, float(a), oof_by_a[a]
         return best_r, best_a, best_oof
@@ -916,7 +940,7 @@ def optimize_mkl_dm_orth(
 
     # Exact 1-parameter L2-optimal scale beta_0 projecting OOF orthogonal predictions onto Y_orth
     num, den = 0.0, 0.0
-    for _itr, iva, _mu_in, _Yto, Y_va_o, u_in in fold_data:
+    for _itr, iva, _mu_in, _Yto, Y_va_o, u_in, _Yvu, _yvv in fold_data:
         D_v = oof_dir[iva]
         D_v = D_v - D_v.mean(axis=1, keepdims=True)
         if np.linalg.norm(u_in) > 1e-12:
@@ -925,20 +949,22 @@ def optimize_mkl_dm_orth(
         den += float(np.sum(D_v * D_v))
     beta_0 = max(0.0, num / max(den, 1e-12))
 
-    # Select exact MSE ridge alpha_mse on the SAME combined kernel for the 1D parallel component
-    oof_mse_by_a = {a: np.zeros_like(Y_train) for a in alphas_full}
-    for (itr, iva, _mu_in, _Yto, _Yvo, _u), fk in zip(fold_data, fold_Ks):
-        K_tr, K_va = combine_inner_fold(fk, w_dir, cos_norm=False)
-        K_tr_s = K_tr + 1e4
-        K_va_s = K_va + 1e4
-        Y_itr = Y_train[itr]
-        diag = np.arange(len(itr))
-        for a in alphas_full:
-            Ka = K_tr_s.copy()
-            Ka[diag, diag] += a
-            c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
-            oof_mse_by_a[a][iva] = K_va_s @ cho_solve((c, low), Y_itr, check_finite=False)
-    best_a_mse = min(alphas_full, key=lambda a: float(np.mean((oof_mse_by_a[a] - Y_train) ** 2)))
+    # Select exact MSE ridge alpha_mse only when pred_mse_base will not be passed separately
+    best_a_mse = float(alphas_full[0])
+    if fit_mse_alpha:
+        oof_mse_by_a = {a: np.zeros_like(Y_train) for a in alphas_full}
+        for (itr, iva, _mu_in, _Yto, _Yvo, _u, _Yvu, _yvv), fk in zip(fold_data, fold_Ks):
+            K_tr, K_va = combine_inner_fold(fk, w_dir, cos_norm=False)
+            K_tr_s = K_tr + 1e4
+            K_va_s = K_va + 1e4
+            Y_itr = Y_train[itr]
+            diag = np.arange(len(itr))
+            for a in alphas_full:
+                Ka = K_tr_s.copy()
+                Ka[diag, diag] += a
+                c, low = cho_factor(Ka, overwrite_a=True, check_finite=False)
+                oof_mse_by_a[a][iva] = K_va_s @ cho_solve((c, low), Y_itr, check_finite=False)
+        best_a_mse = float(min(alphas_full, key=lambda a: float(np.mean((oof_mse_by_a[a] - Y_train) ** 2))))
 
     return {
         "w_dir": w_dir,
@@ -955,8 +981,15 @@ def predict_dm_orth(
     n_tr: int,
     Y_train: np.ndarray,
     fit: Dict,
+    pred_mse_base: Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """Predict with DM-OrthMKL: exact MSE parallel mean-axis + beta_0 * power-tempered orthogonal program."""
+    """Predict with DM-OrthMKL: MSE parallel mean-axis + beta_0 * power-tempered orthogonal program.
+
+    When ``pred_mse_base`` (an independently fitted MSE-MKL baseline prediction) is
+    supplied, the parallel-plus-constant component is locked identically to
+    ``pred_mse_base`` (``<1e-12`` discrepancy), enforcing exact parallel parity with
+    the reported MSE-MKL comparator prior to any separate coordinate-wise shift.
+    """
     mu_tr = Y_train.mean(axis=0)
     Y_tr_o, _, _, u_hat = project_mean_decomp(Y_train, mu_tr)
 
@@ -964,8 +997,11 @@ def predict_dm_orth(
     K_tr = K_dir[:n_tr, :n_tr]
     K_te = K_dir[n_tr:, :n_tr]
 
-    # 1. Exact MSE prediction for the 1D parallel component (mean + u_hat) -> ZERO shrinkage cheat!
-    Y_mse_te = krr_fit_predict(K_tr, K_te, Y_train, fit["alpha_mse"])
+    # 1. Exact MSE prediction for the 1D parallel-plus-constant component (mean + u_hat)
+    if pred_mse_base is not None:
+        Y_mse_te = np.asarray(pred_mse_base, dtype=np.float64)
+    else:
+        Y_mse_te = krr_fit_predict(K_tr, K_te, Y_train, fit["alpha_mse"])
     Y_mse_orth, _, _, _ = project_mean_decomp(Y_mse_te, mu_tr)
     Y_parallel = Y_mse_te - Y_mse_orth
 

@@ -62,5 +62,14 @@ ad469c852ba9b8b5489749c7987467687aa566598fc0706fd7232aa27edce27b  TxPert/data/gr
 #   - Post-tag execution-bugfix commits (1 OOM stop + 3 call-signature errors; zero change to contract, models, or statistics):
 #       3363822 (memory/per-fold checkpointing) and b2731d6 (call-signature fixes; executed once for all reported HCT116 results)
 #   - All 28 Slurm stdout/stderr logs archived in docs/hct116_run_logs/
+#
+# Public STRING v12 Detailed Human Protein Links (CC BY 4.0; used for Zo-1-style single-screen arm, experimental + database channels >= 0.7):
+#   - https://stringdb-downloads.org/download/protein.info.v12.0/9606.protein.info.v12.0.txt.gz
+#   - https://stringdb-downloads.org/download/protein.links.detailed.v12.0/9606.protein.links.detailed.v12.0.txt.gz
+#   - Note: Official Zo-1 repository (https://huggingface.co/zolabs/zo1, commit d1b0a838) is gated (gated: auto, HTTP 401 anonymously);
+#     scripts/run_zo1_single_screen.py implements the published single-screen closed-form arm (Brilli & Georgila 2026, Eqs. 7-9).
+144de4b0d98c6a7dfde6ddc2591cf88657f27b989eadff4f501450c3ed1f0f1c  string_v12/9606.protein.info.v12.0.txt.gz
+28a2ea3b22c964e691c0f2f934c5e3e397a4b0a12c833d8787fa02b7847b91b6  string_v12/9606.protein.links.detailed.v12.0.txt.gz
+
 
 

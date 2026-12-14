@@ -1,4 +1,4 @@
-# Quick Reproduction Cheat-Sheet (v1.4.0)
+# Quick Reproduction Cheat-Sheet (v1.5.0)
 
 For complete data download links, environment variable configuration (`CKG_DATA_ROOT`, `CKG_EXTERNAL_DIR`, `CKG_RESULTS_DIR`, `CKG_PAPER_DIR`), and directory layout, see [docs/data_and_reproduction.md](docs/data_and_reproduction.md).
 
@@ -15,15 +15,22 @@ sha256sum -c PROSPECTIVE_HCT116_CONTRACT.sha256
 ## 2. Fast Clean-Clone Table, Figure & HCT116 Prediction Audit (Release Archive)
 
 ```bash
-curl -L -o per_pert_metrics_v1.4.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.4.0/per_pert_metrics_v1.4.0.tar.gz
-tar -xzf per_pert_metrics_v1.4.0.tar.gz -C results/confirmatory/
+# 1. Per-perturbation metric archives across all 8 screens + exact 85% train-only PIE & PRESAGE + Zo-1 arm
+curl -L -o per_pert_metrics_v1.5.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/per_pert_metrics_v1.5.0.tar.gz
+tar -xzf per_pert_metrics_v1.5.0.tar.gz -C results/confirmatory/
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 
-# Optional: download full HCT116 prediction matrices (515 MB) to reproduce the endpoint & per-complex audit directly
+# 2. Standalone clean-clone HCT116 endpoint, parallel-axis, and per-complex audit (515 MB)
 curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.4.0/orion_prospective_hct116_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/orion_prospective_hct116_predictions.npz
+uv run python scripts/run_endpoint_audit.py --hct116-only
+
+# 3. Full float16 OWL-RO & DM-OrthMKL predictions across all 8 screens with target & readout gene IDs (729 MB)
+curl -L -o owl_dmorth_predictions_v1.5.0.tar \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.5.0/owl_dmorth_predictions_v1.5.0.tar
+tar -xf owl_dmorth_predictions_v1.5.0.tar -C results/confirmatory/
 ```
 
 ## 3. Ontology & Biological Sanity Checks
@@ -47,29 +54,34 @@ uv run python scripts/run_presage_reweight_controls.py --orion-dir "$CKG_DATA_RO
 uv run python scripts/run_orion_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/run_hct116_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 
-# Unified IDF core models across non-HCT116 screens, full endpoint audit (r_sys_orth + per-complex biology),
-# and OWL-RO 5-block + DM-OrthMKL confirmatory evaluation across all 8 screens:
+# Unified IDF core models, OWL-RO / DM-OrthMKL + surgical controls (Rand 5-blk, Eq-norm, p=0),
+# closed-form Zo-1 single-screen arm (STRING v12 exp+db >= 0.7), and full endpoint audit:
 uv run python scripts/run_idf_core_models.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
-uv run python scripts/run_endpoint_audit.py
 for ds in replogle_k562_essential replogle_rpe1_essential nadig_hepg2 nadig_jurkat replogle_k562_gwps replogle_k562_gwps_cpx_ood orion_hek293t orion_hct116; do
     uv run python scripts/run_owl_dmorth_confirmatory.py --dataset "$ds" --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 done
+uv run python scripts/run_zo1_single_screen.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_endpoint_audit.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/eval_frozen_gears_scgpt.py --out-dir results/confirmatory
 uv run python scripts/diagnose_gears_rpe1.py
 ```
 
-## 5. Official Upstream Baseline Validations (PIE & Genentech/PRESAGE)
+## 5. Official Upstream Baseline Validations (Exact 85% Train-Only PIE & Genentech/PRESAGE)
 
 ```bash
-# Official unmodified Genentech/PRESAGE parity (3 seeds on K562 and RPE1 seed-1 splits)
+# Official unmodified Genentech/PRESAGE parity (3 seeds on K562 and RPE1 seed-1 splits;
+# configure PRESAGE_REPO or --presage-repo / --work-dir as needed)
 uv run python scripts/run_official_presage_parity.py \
     --datasets replogle_k562_essential replogle_rpe1_essential --seeds 0 1 2
+# Exact 85% train-only kernel parity against saved official Genentech/PRESAGE predictions:
+uv run python scripts/eval_presage_parity_trainonly.py
 
 # Official ArcInstitute/PIE single-screen retraining (see scripts/pie_retrain_4cl.sbatch,
-# docs/pie_run_configs/{k562,rpe1,hepg2,jurkat}/, and manifests/splits/pie_single_screen/)
-# followed by strict train-only (85% parity) and train+val kernel evaluation:
-uv run python scripts/eval_pie_matched.py --train-only
-uv run python scripts/eval_pie_matched.py
+# docs/pie_run_configs/{k562,rpe1,hepg2,jurkat}/, and manifests/splits/pie_single_screen/;
+# set PIE_REPO and PIE_PIXI_BIN to your local ArcInstitute/pie clone)
+# followed by exact 85% train-only and train+val kernel evaluation:
+uv run python scripts/eval_pie_matched.py --split-mode train_only
+uv run python scripts/eval_pie_matched.py --split-mode train_val
 ```
 
 ## 6. Local Pseudobulk Neural Plug-in Sensitivity Tests (GPU Recommended)

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -251,19 +252,27 @@ def eval_context(
     Ktci = combine_kernels(Kt_full, wtci)
     record("KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", with_do(krr_fit_predict(Ktci[:n_tr, :n_tr], Ktci[n_tr:, :n_tr], D_tr_top, atci)))
 
-    # 5. OWL-RO 5-block + DM-OrthMKL (standalone CKG-Orth & multi-source Tier-MKL + CKG-Orth)
+    # 5. OWL-RO 5-block + DM-OrthMKL (standalone OWL-Orth & multi-source Tier-MKL + OWL-Orth, parallel-locked to MSE baselines)
     owl_blks = ckg.extract_owl_ro_blocks(all_g)
     K_owl_full, K_owl_folds = fit_block_vi_fold(all_g, owl_blks, list(OWL_RO_5BLOCKS), D_tr_full, inner_splits, use_vi=False)
+    w_om, a_om = optimize_mkl_mse(inner_splits, K_owl_folds, D_tr_top, list(OWL_RO_5BLOCKS))
+    K_om = combine_kernels(K_owl_full, w_om)
+    p_om = krr_fit_predict(K_om[:n_tr, :n_tr], K_om[n_tr:, :n_tr], D_tr_top, a_om)
+    record("owl_ro_5blk_mse_selfDO", with_do(p_om))
     fit_od = optimize_mkl_dm_orth(inner_splits, K_owl_folds, D_tr_top, list(OWL_RO_5BLOCKS))
-    record("owl_ro_5blk_dmorth_selfDO", with_do(predict_dm_orth(K_owl_full, n_tr, D_tr_top, fit_od)))
+    record("owl_ro_5blk_dmorth_selfDO", with_do(predict_dm_orth(K_owl_full, n_tr, D_tr_top, fit_od, pred_mse_base=p_om)))
 
     Kt_full["owl_cpx_br"] = K_owl_full["owl_go_cpx_bridged"]
     for k_i in range(len(inner_splits)):
         tier_folds[k_i]["owl_cpx_br"] = K_owl_folds[k_i]["owl_go_cpx_bridged"]
+    w_tco, a_tco = optimize_mkl_mse(inner_splits, tier_folds, D_tr_top, list(TIER_NAMES) + ["complex_idf", "owl_cpx_br"])
+    K_tco = combine_kernels(Kt_full, w_tco)
+    p_tco = krr_fit_predict(K_tco[:n_tr, :n_tr], K_tco[n_tr:, :n_tr], D_tr_top, a_tco)
+    record("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO", with_do(p_tco))
     fit_tmco = optimize_mkl_dm_orth(
         inner_splits, tier_folds, D_tr_top, list(TIER_NAMES) + ["complex_idf", "owl_cpx_br"], init_block=TIER_NAMES[0]
     )
-    record("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", with_do(predict_dm_orth(Kt_full, n_tr, D_tr_top, fit_tmco)))
+    record("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", with_do(predict_dm_orth(Kt_full, n_tr, D_tr_top, fit_tmco, pred_mse_base=p_tco)))
 
     # Paired contrasts against official retrained PIE (+shift) under BOTH r_sys and r_sys_orth
     contrast_defs = [
@@ -343,10 +352,10 @@ def main() -> None:
     ap.add_argument(
         "--prep-dir",
         type=Path,
-        default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/data/hf/datasets/arcinstitute/PIE_replogle_nadig_essential/d4b7b6bbe7ea4fb0ad38cbdec9c4fe7dd223437f/preprocessed"),
+        default=Path(os.environ.get("PIE_PREP_DIR", str(PATHS.data_root / "pie_replogle_nadig_essential" / "preprocessed"))),
     )
-    ap.add_argument("--splits-root", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/splits"))
-    ap.add_argument("--runs-root", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/runs_matched"))
+    ap.add_argument("--splits-root", type=Path, default=PKG_DIR / "manifests" / "splits" / "pie_single_screen")
+    ap.add_argument("--runs-root", type=Path, default=PATHS.results_dir / "pie_runs_matched")
     ap.add_argument("--contexts", nargs="+", default=["k562", "rpe1", "hepg2", "jurkat"])
     ap.add_argument("--split-mode", choices=("train_plus_val", "train_only"), default="train_plus_val")
     args = ap.parse_args()

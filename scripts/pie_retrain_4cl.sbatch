@@ -6,18 +6,22 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=96G
 #SBATCH --time=02:00:00
-#SBATCH --output=/mnt/data/u/hohndor/ckg_perturb/logs/pie_4cl_%j.out
-#SBATCH --error=/mnt/data/u/hohndor/ckg_perturb/logs/pie_4cl_%j.err
+#SBATCH --output=logs/pie_4cl_%j.out
+#SBATCH --error=logs/pie_4cl_%j.err
 
 set -euo pipefail
-export HF_HUB_OFFLINE=1
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 export PYTORCH_ALLOC_CONF=expandable_segments:True
-export PIE_DATA_ROOT=/mnt/data/u/hohndor/ckg_perturb/pie_work/data
-export PIE_RUNS_ROOT=/mnt/data/u/hohndor/ckg_perturb/pie_work/runs_matched
-export PIE_CACHE_DIR=/mnt/data/u/hohndor/ckg_perturb/pie_work/cache
-export OMP_NUM_THREADS=4
-PIE_PIXI="/home/hohndor/.pixi/bin/pixi run --manifest-path /mnt/data/u/hohndor/ckg_perturb/pie_env/pixi.toml"
-GPU_LOG="/mnt/data/u/hohndor/ckg_perturb/logs/gpu_pie_4cl_${SLURM_JOB_ID}.csv"
+PIE_WORK_DIR="${PIE_WORK_DIR:-$PWD/pie_work}"
+export PIE_DATA_ROOT="${PIE_DATA_ROOT:-$PIE_WORK_DIR/data}"
+export PIE_RUNS_ROOT="${PIE_RUNS_ROOT:-$PIE_WORK_DIR/runs_matched}"
+export PIE_CACHE_DIR="${PIE_CACHE_DIR:-$PIE_WORK_DIR/cache}"
+PIE_SPLITS_ROOT="${PIE_SPLITS_ROOT:-$PWD/manifests/splits/pie_single_screen}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
+# Default invokes `pie` directly from the active ArcInstitute/pie environment;
+# override PIE_CMD (e.g. "pixi run --manifest-path /path/to/pie_env/pixi.toml pie") if using pixi.
+PIE_CMD="${PIE_CMD:-pie}"
+GPU_LOG="${PIE_WORK_DIR}/gpu_pie_4cl_${SLURM_JOB_ID:-local}.csv"
 
 mkdir -p "$PIE_RUNS_ROOT"
 
@@ -29,17 +33,17 @@ run_pair() {
   local c1="$1"
   local c2="$2"
   echo "=== [$(date -Is)] Starting PIE pair: $c1 + $c2 ==="
-  $PIE_PIXI pie train experiment=replogle_wdataset \
+  $PIE_CMD train experiment=replogle_wdataset \
     experiment_name="matched_${c1}" \
-    data.split_dir="/mnt/data/u/hohndor/ckg_perturb/pie_work/splits/${c1}" \
+    data.split_dir="${PIE_SPLITS_ROOT}/${c1}" \
     data.batch_size=32 data.num_workers=4 \
     trainer.devices=1 trainer.max_steps=2000 trainer.accumulate_grad_batches=1 \
     trainer.val_every_n_steps=250 scheduler.constant_steps=1600 \
     logger.enabled=false overwrite=true &
   local p1=$!
-  $PIE_PIXI pie train experiment=replogle_wdataset \
+  $PIE_CMD train experiment=replogle_wdataset \
     experiment_name="matched_${c2}" \
-    data.split_dir="/mnt/data/u/hohndor/ckg_perturb/pie_work/splits/${c2}" \
+    data.split_dir="${PIE_SPLITS_ROOT}/${c2}" \
     data.batch_size=32 data.num_workers=4 \
     trainer.devices=1 trainer.max_steps=2000 trainer.accumulate_grad_batches=1 \
     trainer.val_every_n_steps=250 scheduler.constant_steps=1600 \
@@ -49,8 +53,8 @@ run_pair() {
   wait "$p2"
   echo "=== [$(date -Is)] Finished PIE training pair: $c1 + $c2; running eval ==="
   for c in "$c1" "$c2"; do
-    $PIE_PIXI pie eval experiment_name="matched_${c}" ckpt=best_auprc \
-      split_path="/mnt/data/u/hohndor/ckg_perturb/pie_work/splits/${c}/test.json" \
+    $PIE_CMD eval experiment_name="matched_${c}" ckpt=best_auprc \
+      split_path="${PIE_SPLITS_ROOT}/${c}/test.json" \
       row_set=test save_predictions=true overwrite=true batch_size=32
   done
 }

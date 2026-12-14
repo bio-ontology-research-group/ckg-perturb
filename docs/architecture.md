@@ -1,30 +1,33 @@
-# Architecture and Mathematical Specification (`v1.4.0`)
+# Architecture and Mathematical Specification (`v1.5.0`)
 
-This document details mean-orthogonalized evaluation ($r_{\mathrm{sys}}^{\perp}$), the `OWL-RO` five-block ontology kernel, zero-shrinkage-inflation `DM-OrthMKL`, multi-source `Tier-MKL`, earlier ontology baselines/ablations, on-target knockdown shift, and local pseudobulk neural plug-in interfaces implemented in `ckg_perturb`.
+This document details mean-orthogonalized evaluation ($r_{\mathrm{sys}}^{\perp}$), tie-corrected retrieval, the `OWL-RO` five-block ontology kernel with explicit pre-IDF projection weights, parallel-locked `DM-OrthMKL`, surgical isolation controls (`OWL-RO Eq-norm`, `Rand 5-blk OWL-RO`, untempered `DM-Orth p=0`), multi-source `Tier-MKL`, the closed-form Zo-1 single-screen arm on STRING v12, earlier ontology baselines/ablations, on-target knockdown shift, and local pseudobulk neural plug-in interfaces implemented in `ckg_perturb`.
 
 ---
 
-## 0. `v1.4.0` Core Contributions (`r_sys_orth`, `OWL-RO`, and `DM-OrthMKL`)
+## 0. `v1.5.0` Core Methods (`r_sys_orth`, `OWL-RO`, `DM-OrthMKL`, Surgical Controls, and Zo-1 Arm)
 
-1. **Mean-orthogonalized residual correlation (`ckg_perturb/metrics.py::mean_orth_pearson_rows`, `evaluate_predictions`):**
+1. **Mean-orthogonalized residual correlation & tie-corrected retrieval (`ckg_perturb/metrics.py::mean_orth_pearson_rows`, `retrieval_score`, `evaluate_predictions`):**
    Let $\hat{u} = (\mu_{\mathrm{tr}} - \bar{\mu}_{\mathrm{tr}}\mathbf{1}) / \|\mu_{\mathrm{tr}} - \bar{\mu}_{\mathrm{tr}}\mathbf{1}\|_2$ and $P_{\perp}(v) = (v - \bar{v}\mathbf{1}) - \langle v - \bar{v}\mathbf{1}, \hat{u}\rangle \hat{u}$. Then
    $$r_{\mathrm{sys}}^{\perp}(i) = \frac{\langle P_{\perp}(\hat{y}_i - \mu_{\mathrm{tr}}),\, P_{\perp}(y_i - \mu_{\mathrm{tr}})\rangle}{\|P_{\perp}(\hat{y}_i - \mu_{\mathrm{tr}})\|_2\,\|P_{\perp}(y_i - \mu_{\mathrm{tr}})\|_2}$$
-   returns exact `0.000` whenever either projected norm is $< 10^{-12}$, guaranteeing exact `0.000` for every target-independent vector $a\mu_{\mathrm{tr}} + b\mathbf{1}$ (including the constant training mean and no-change $\hat{y}_i = 0$).
+   is mathematically the partial Pearson correlation controlling for $\mu_{\mathrm{tr}}$ (returning exact `0.000` whenever either projected norm is $< 10^{-12}$), guaranteeing exact `0.000` for every vector in $\mathrm{span}\{\mathbf{1}, \mu_{\mathrm{tr}}\}$ (including the constant training mean and no-change $\hat{y}_i = 0$). Because $P_{\perp}$ does not zero arbitrary off-axis constant vectors under skewed outcomes and excludes target-dependent amplitude along $\mu_{\mathrm{tr}}$, we report $r_{\mathrm{sys}}^{\perp}$ as a residual-direction diagnostic alongside $r_{\mathrm{sys}}$, top-20 MSE, parallel-axis projection diagnostics ($\mathrm{mean}(\hat{a}_i)$ and $\mathrm{corr}(\hat{a}_i, a_i)$ along $\hat{u}$), constant off-axis controls, and tie-corrected retrieval (exact mid-rank fractional credit `(strict_wins + 0.5 * ties) / (n - 1)`, assigning exact `0.500` chance score to zero-variance predictions).
 
 2. **`OWL-RO` Five-Block IDF Ontology Kernel (`ckg_perturb/ontology.py::extract_owl_ro_blocks`, `OWL_RO_5BLOCKS`):**
-   Partitions ELK-classified GO-Plus, GAF 2.2 RO qualifiers, and EBI Complex Portal (`9606.tsv`, `2,229` human complexes) into five disjoint IDF cosine blocks ($2 \le \mathrm{df}_{\mathrm{train}} \le 250$ fit strictly inside training folds):
-   - `complex`: Complex Portal stoichiometric subunits (`CPX:...`).
-   - `owl_go_cpx_bridged`: Unifies ELK-entailed `GO:0032991` (*protein-containing complex*) subclasses and `BFO:0000050` (`part_of`) ancestors (via GAF `part_of` and direct/ancestor membership), Complex Portal complex-level `GO:0032991` annotations, and complex-targeted GO-Plus `EquivalentClasses` bridges (`RO:0002588`, `RO:0002590`, `RO:0002592`, `RO:0004009`, `RO:0002339`, `BFO:0000050`/`0000051`).
-   - `gaf_bp_reg`: GAF 2.2 `involved_in`, `acts_upstream_of*`, and non-complex GO-Plus bridges.
-   - `gaf_mf`: GAF 2.2 `enables` and `contributes_to`.
-   - `gaf_loc`: GAF 2.2 `located_in`, `is_active_in`, and `colocalizes_with`.
-   Matched information-equivalent control `flat_owl_ro_concat` takes the collision-free union (`f"{block}::{feature}"`) of all five blocks in a single IDF cosine kernel.
+   Separates three distinct layers—ELK-entailed OWL class relations (`GO:0032991` subclasses and `BFO:0000050` `part_of` classes), curated gene-product annotations (Complex Portal `9606.tsv` and GAF 2.2 RO qualifiers), and heuristic feature projection of complex-targeted GO-Plus `EquivalentClasses` restrictions (pooling assembly factors with physical subunits via explicit pre-IDF weights)—into five disjoint IDF cosine blocks ($2 \le \mathrm{df}_{\mathrm{train}} \le 250$ fit strictly inside training folds, coordinate-wise `max` pooling):
+   - `complex`: Complex Portal stoichiometric subunits (`CPX:...`, pre-IDF weight `1.0`).
+   - `owl_go_cpx_bridged`: GAF `part_of` annotations to `GO:0032991` classes (`1.0`), other direct `GO:0032991` annotations (`0.7`), Complex Portal complex-level `GO:0032991` annotations (`0.9`), bounded complex ancestors (`is_a` depth $\le 6$ or `part_of` depth $\le 4$, scaled by `0.5` -> `0.5`/`0.45`/`0.35`), and heuristic complex-targeted GO-Plus `EquivalentClasses` bridges (`RO:0002588`, `RO:0002590`, `RO:0002592`, `RO:0004009`, `RO:0002339`, `BFO:0000050`/`0000051`) from direct or 1-hop `is_a` terms (`0.6`; complex ancestors `0.3`).
+   - `gaf_bp_reg`: GAF 2.2 `involved_in`, `acts_upstream_of*` (`1.0`; `is_a` $\le 6$ / `part_of` $\le 4$ ancestors `0.5`), and non-complex GO-Plus bridges (`0.6`).
+   - `gaf_mf`: GAF 2.2 `enables` and `contributes_to` (`1.0`; `is_a` $\le 6$ ancestors `0.5`).
+   - `gaf_loc`: GAF 2.2 `located_in`, `is_active_in`, and `colocalizes_with` outside `GO:0032991` (`1.0`; `is_a`/`part_of` $\le 4$ ancestors `0.5`).
+   Three information-matched controls isolate semantic partitioning over the exact same feature set: (a) `flat_owl_ro_concat` (collision-free single union kernel); (b) `owl_ro_5blk_eqnorm` (fixed equal block weights $\gamma_b = 1$, single $\alpha$); and (c) `rand_5blk_owl` (`make_random_feature_partition(..., block_sizes=...)` preserving exact feature content, exact per-block feature counts, block L2-normalization, and 5-weight MKL tuning capacity).
 
-3. **Zero-Shrinkage-Inflation `DM-OrthMKL` (`ckg_perturb/models.py::optimize_mkl_dm_orth`, `predict_dm_orth`):**
-   - Fits standard inner-CV MSE MKL (`optimize_mkl_mse`) to obtain $\hat{Y}_{\mathrm{MSE}}$ and locks its parallel-plus-constant component $\hat{Y}_{\mathrm{MSE}}^{\parallel} = \hat{Y}_{\mathrm{MSE}} - P_{\perp}(\hat{Y}_{\mathrm{MSE}} - \mu_{\mathrm{tr}})$.
-   - Forms power-tempered, mean-centered orthogonal training targets $z_i(p) = y_i^{\perp} / (\|y_i^{\perp}\|_2 + \tau_0)^p - \bar{z}(p)$ for $p \in \{0, 0.25, 0.5, 0.75, 1\}$ with $\tau_0 = 0.25 \cdot \mathrm{median}_k \|y_k^{\perp}\|_2$, selecting $(\gamma^{\perp}, \alpha^{\perp}, p)$ via two coordinate-search passes maximizing nested 3-fold inner-CV $r_{\mathrm{sys}}^{\perp}$ against raw $y_i^{\perp}$ (Cholesky cached across all five powers).
+3. **Parallel-Locked `DM-OrthMKL` (`ckg_perturb/models.py::optimize_mkl_dm_orth`, `predict_dm_orth`):**
+   - Fits the independent inner-CV MSE-MKL baseline (`optimize_mkl_mse`) to obtain $\hat{Y}_{\mathrm{MSE}}$ and passes `pred_mse_base=Y_mse_eval` into `predict_dm_orth` so the parallel-plus-constant component $\hat{Y}_{\mathrm{MSE}}^{\parallel} = \hat{Y}_{\mathrm{MSE}} - P_{\perp}(\hat{Y}_{\mathrm{MSE}} - \mu_{\mathrm{tr}})$ is locked identically (`<1e-12` discrepancy) even when $\gamma^{\perp} \neq \gamma^{\mathrm{MSE}}$.
+   - Forms power-tempered, mean-centered orthogonal training targets $z_i(p) = y_i^{\perp} / (\|y_i^{\perp}\|_2 + \tau_0)^p - \bar{z}(p)$ for $p \in \{0, 0.25, 0.5, 0.75, 1\}$ with $\tau_0 = 0.25 \cdot \mathrm{median}_k \|y_k^{\perp}\|_2$, selecting $(\gamma^{\perp}, \alpha^{\perp}, p)$ via two coordinate-search passes maximizing nested 3-fold inner-CV $r_{\mathrm{sys}}^{\perp}$ against raw $y_i^{\perp}$ (Cholesky cached across all five powers); isolated against the untempered control `DM-Orth (p=0)` fixing `powers=(0.0,)`.
    - Fits zero-intercept directional KRR $\hat{D}_{\mathrm{te}} = K_{\mathrm{te,tr}}^{\perp}(K_{\mathrm{tr,tr}}^{\perp} + \alpha^{\perp} I)^{-1} Z_{\mathrm{tr}}(p)$ and reconstructs $\hat{Y}_{\mathrm{DM}} = \hat{Y}_{\mathrm{MSE}}^{\parallel} + \beta_0 P_{\perp}(\hat{D}_{\mathrm{te}})$ with zero-intercept inner-OOF L2 amplitude $\beta_0 \ge 0$.
-   - Unit tests (`tests/test_ckg_perturb.py`) verify exact parallel locking and exact `0.000` orthogonal prediction for unannotated test genes ($K_{\mathrm{te,tr}}^{\perp} = 0$).
+   - Unit tests (`tests/test_ckg_perturb.py`) verify both pre-shift invariants explicitly: (i) exact `<1e-12` parallel lock against an independent MSE-MKL baseline when `w_dir != w_mse`, and (ii) exact `0.000` pre-shift orthogonal residual for unannotated test genes ($K_{\mathrm{te,tr}}^{\perp} = 0$). Applying the post-hoc on-target shift alters only coordinate $\hat{Y}_{g,g}$ when $g$ belongs to the scored readout set.
+
+4. **Closed-Form Zo-1 Single-Screen Arm (`scripts/run_zo1_single_screen.py`):**
+   Because the official Zo-1 HuggingFace repository (`https://huggingface.co/zolabs/zo1`) is gated (`gated: auto`, HTTP 401 anonymously), we implement Equations (7)–(9) of Brilli & Georgila (arXiv:2612.04139v2) directly on public STRING v12 detailed links using strictly the `experimental` and `database` channels combined via STRING's prior-adjusted noisy-OR formula ($\ge 0.7$, top $m=32$ training neighbors, $\mu=0.1$, $\lambda=10$, rank $r=128$, plus matched on-target shift), alongside matched `string_v12_expdb_krr_selfDO`.
 
 ---
 

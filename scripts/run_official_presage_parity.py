@@ -195,8 +195,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--presage-repo", type=Path, default=PATHS.external_dir / "PRESAGE")
     ap.add_argument("--presage-cache", type=Path, default=PATHS.presage_cache)
-    ap.add_argument("--gears-h5ad-root", type=Path, default=Path("/mnt/data/u/hohndor/perturbseq/data/gears_pert_data"))
-    ap.add_argument("--work-dir", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/presage_official_work"))
+    ap.add_argument("--gears-h5ad-root", type=Path, default=PATHS.gears_dir)
+    ap.add_argument("--work-dir", type=Path, default=PATHS.results_dir / "presage_official_work")
     ap.add_argument("--datasets", nargs="+", default=["replogle_k562_essential", "replogle_rpe1_essential"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument(

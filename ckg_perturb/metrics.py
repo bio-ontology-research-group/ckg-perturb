@@ -124,25 +124,33 @@ def centroid_accuracy(pred_delta: np.ndarray, obs_delta: np.ndarray) -> np.ndarr
 
 
 def retrieval_score(pred_delta: np.ndarray, obs_delta: np.ndarray) -> np.ndarray:
-    """Exact TxPert Pearson-delta retrieval score (Wenkel et al. 2025, Section 4.1).
+    """Fold-scoped Pearson-delta retrieval score with exact mid-rank tie credit.
 
-    For each perturbation i, fraction of other ground-truth perturbations j != i with
-    cor(pred_i, obs_i) >= cor(pred_i, obs_j) (strictly > for ties split cleanly).
+    For each perturbation i, scores the fraction of other ground-truth perturbations
+    j != i beaten by cor(pred_i, obs_i), giving 0.5 credit to exact ties. Any
+    zero-variance prediction (including no-change pred = 0 or a constant vector)
+    has undefined Pearson correlation and receives exact chance credit 0.5.
     """
     p = pred_delta - pred_delta.mean(axis=1, keepdims=True)
     o = obs_delta - obs_delta.mean(axis=1, keepdims=True)
     pn = np.linalg.norm(p, axis=1, keepdims=True)
     on = np.linalg.norm(o, axis=1, keepdims=True)
-    p = np.where(pn > 1e-12, p / np.maximum(pn, 1e-300), 0.0)
-    o = np.where(on > 1e-12, o / np.maximum(on, 1e-300), 0.0)
-    sim = p @ o.T  # (N, N): sim[i, j] = cor(pred_i, obs_j)
+    p_valid = pn.ravel() > 1e-12
+    o_valid = on.ravel() > 1e-12
+    p_unit = np.where(pn > 1e-12, p / np.maximum(pn, 1e-300), 0.0)
+    o_unit = np.where(on > 1e-12, o / np.maximum(on, 1e-300), 0.0)
+    sim = p_unit @ o_unit.T  # (N, N): sim[i, j] = cor(pred_i, obs_j)
     self_s = np.diag(sim)[:, None]
     n = sim.shape[0]
     if n <= 1:
         return np.zeros(n, dtype=np.float64)
-    # Count j != i where self_s >= sim[i, j] (matches TxPert indicator formula, excluding i)
-    ge = (self_s >= sim).sum(axis=1) - 1
-    return ge / float(n - 1)
+    # Fractional mid-rank tie policy: strict wins + 0.5 * ties (excluding self diagonal i == j)
+    eps = 1e-12
+    gt = (self_s > sim + eps).sum(axis=1)
+    eq = (np.abs(self_s - sim) <= eps).sum(axis=1) - 1  # exclude i == i
+    scores = (gt + 0.5 * eq) / float(n - 1)
+    # Any degenerate zero-variance prediction or observation receives exact 0.5 chance score
+    return np.where(p_valid & o_valid, scores, 0.5)
 
 
 def evaluate_predictions(

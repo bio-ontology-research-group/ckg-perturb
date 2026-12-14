@@ -1,8 +1,9 @@
-"""Compile all Perturb-seq benchmark results (v1.4.0) across mean-orthogonalized evaluation
+"""Compile all Perturb-seq benchmark results (v1.5.0) across mean-orthogonalized evaluation
 (r_sys_orth), unified IDF Complex Portal | flat GO separation, OWL-RO 5-block ontology-axiom
-and RO-qualifier kernels, zero-shrinkage-inflation DM-OrthMKL (OWL-Orth and Tier-MKL + OWL-Orth),
-tested 7-block and GO-Plus extensions, controlled ablations, GEARS/scGPT diagnosis, two-sided LPM,
-GenePert, GO-Plus SVD, PRESAGE (KRR, Tier-MKL, local GATPool, and official unmodified
+and RO-qualifier kernels, parallel-locked DM-OrthMKL (OWL-Orth and Tier-MKL + OWL-Orth),
+surgical isolation controls (Rand 5-blk, Eq-norm, untempered p=0), closed-form Zo-1 single-screen
+arm (STRING v12), tested 7-block and GO-Plus extensions, GEARS/scGPT diagnosis, two-sided LPM,
+GenePert, GO-Plus SVD, PRESAGE (KRR, Tier-MKL, local GATPool, and exact 85% train-only official
 Genentech/PRESAGE parity), local TxPert and PertAdapt plug-ins, strict train-only matched
 single-screen official ArcInstitute/PIE, per-complex HCT116 biological recovery, and two
 pre-registered single-shot prospective X-Atlas/Orion holdouts (HEK293T n=4,297 and HCT116 n=8,987).
@@ -146,9 +147,10 @@ def _merge_v14_aux_archives(
             if jp.exists():
                 meta[meta_key] = json.loads(jp.read_text())
 
-    # Precedence: exact float64 ckg_idf_core -> ckg_owl_dmorth -> endpoint_audit
+    # Precedence: exact float64 ckg_idf_core -> ckg_owl_dmorth -> zo1_single_screen -> endpoint_audit
     _safe_merge(CONF_DIR / f"ckg_idf_core_{ds}_per_pert.npz", meta_key="idf_core", allow_new_models=True)
     _safe_merge(CONF_DIR / f"ckg_owl_dmorth_{ds}_per_pert.npz", meta_key="owl_dmorth", allow_new_models=True)
+    _safe_merge(CONF_DIR / f"zo1_single_screen_{ds}_per_pert.npz", meta_key="zo1", allow_new_models=True)
     _safe_merge(CONF_DIR / f"endpoint_audit_{ds}_per_pert.npz", meta_key=None, allow_new_models=False, max_rsys_tol=2e-3)
 
     # Analytically exact zero for train_mean under r_sys_orth (avoid float16 prediction rounding)
@@ -554,7 +556,7 @@ def main():
         raise FileNotFoundError(
             "Missing required per-perturbation metric archive(s): "
             + ", ".join(missing_req)
-            + ". Download per_pert_metrics_v1.4.0.tar.gz from GitHub Release v1.4.0 into results/confirmatory/ "
+            + ". Download per_pert_metrics_v1.5.0.tar.gz from GitHub Release v1.5.0 into results/confirmatory/ "
             + "(see REPRODUCE.md)."
         )
 
@@ -850,6 +852,18 @@ def main():
         ("O_TierMKL_OWLOrth_vs_TierMKLDM", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "KRR_PRESAGE_F40_TierMKL_DMOrth_selfDO", "r_sys_orth", "all", main_and_prosp, False),
         ("O_TierMKL_OWLOrth_vs_TierMKLCpxIDFDM", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_DMOrth_selfDO", "r_sys_orth", "all", main_and_prosp, False),
         ("O_TierMKL_OWLOrth_vs_F40", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "KRR_PRESAGE_Full_40_selfDO", "r_sys_orth", "all", main_and_prosp, False),
+        # --- v1.5.0 Surgical isolation controls (R6.6: Rand 5-blk, Eq-norm, Untempered p=0; R6.10: Zo-1 STRING v12) ---
+        ("O_OWL5MSE_vs_Rand5MSE", "owl_ro_5blk_mse_selfDO", "rand_5blk_owl_mse_selfDO", "r_sys_orth", "all", all_8, False),
+        ("O_OWL5MSE_vs_EqNormMSE", "owl_ro_5blk_mse_selfDO", "owl_ro_5blk_eqnorm_mse_selfDO", "r_sys_orth", "all", all_8, False),
+        ("O_OWLOrth_vs_Rand5DM", "owl_ro_5blk_dmorth_selfDO", "rand_5blk_owl_dmorth_selfDO", "r_sys_orth", "all", all_8, False),
+        ("O_OWLOrth_vs_OWLOrthP0", "owl_ro_5blk_dmorth_selfDO", "owl_ro_5blk_dmorth_p0_selfDO", "r_sys_orth", "all", all_8, False),
+        ("O_OWLOrthP0_vs_OWL5MSE", "owl_ro_5blk_dmorth_p0_selfDO", "owl_ro_5blk_mse_selfDO", "r_sys_orth", "all", all_8, False),
+        ("O_TierMKL_OWLOrth_vs_P0", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_p0_selfDO", "r_sys_orth", "all", main_and_prosp, False),
+        ("O_TierMKL_OWLOrthP0_vs_MSE", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_p0_selfDO", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO", "r_sys_orth", "all", main_and_prosp, False),
+        ("O_OWLOrth_vs_Zo1", "owl_ro_5blk_dmorth_selfDO", "zo1_string_v12_op_selfDO", "r_sys_orth", "all", all_8, False),
+        ("O_OWL5MSE_vs_Zo1", "owl_ro_5blk_mse_selfDO", "zo1_string_v12_op_selfDO", "r_sys_orth", "all", all_8, False),
+        ("O_TierMKL_OWLOrth_vs_Zo1", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "zo1_string_v12_op_selfDO", "r_sys_orth", "all", main_and_prosp, False),
+        ("O_OWLOrth_vs_STRv12KRR", "owl_ro_5blk_dmorth_selfDO", "string_v12_expdb_krr_selfDO", "r_sys_orth", "all", all_8, False),
     ]
 
     prosp_set = set(PROSPECTIVE_DATASETS)
@@ -1013,9 +1027,11 @@ def main():
     ea_p = CONF_DIR / "endpoint_audit_summary.json"
     endpoint_audit = json.loads(ea_p.read_text()) if ea_p.exists() else {}
     presage_off_data = load_official_presage_parity(all_loaded)
+    presage_tronly_p = CONF_DIR / "presage_official_parity_trainonly.json"
+    presage_tronly_data = json.loads(presage_tronly_p.read_text()) if presage_tronly_p.exists() else {}
 
     master = {
-        "protocol_version": "1.4.0",
+        "protocol_version": "1.5.0",
         "clustering": "full_graph_complex_portal_connected_components_all_screens",
         "orion_registered_p1_p8_map": orion_p1_p8_map,
         "orion_registered_p1_p8_holm": orion_p1_p8_holm,
@@ -1033,13 +1049,14 @@ def main():
         "pie_matched_trainval": pie_trainval_data,
         "gears_diagnosis": gears_data,
         "presage_official": presage_off_data,
+        "presage_official_trainonly": presage_tronly_data,
         "endpoint_audit": endpoint_audit,
     }
     (CONF_DIR / "master_confirmatory_stats.json").write_text(json.dumps(master, indent=2))
 
     # 3. Build human-readable Markdown report
     present_all = [d for d in ALL_DATASETS if d in summary_by_ds]
-    lines = ["# Master Benchmark Report (v1.4.0)\n"]
+    lines = ["# Master Benchmark Report (v1.5.0)\n"]
     lines.append("All paired confidence intervals and sign-flip p-values use full-graph Complex Portal connected-component clustering across every screen.\n")
     key_models = [
         "train_mean", "no_change", "shuffled_ckg", "scgpt", "gears",
@@ -1056,9 +1073,12 @@ def main():
         "cpx_vs_rest_2block_vi", "cpx_vs_rest_2block_vi_selfDO",
         "cpx_vs_rest_2block_dmorth_selfDO",
         "flat_owl_ro_concat_mse_selfDO", "flat_owl_ro_concat_dmorth_selfDO",
+        "owl_ro_5blk_eqnorm_mse_selfDO", "rand_5blk_owl_mse_selfDO",
         "owl_ro_5blk_mse", "owl_ro_5blk_mse_selfDO",
+        "rand_5blk_owl_dmorth_selfDO", "owl_ro_5blk_dmorth_p0_selfDO",
         "owl_ro_nobridge_dmorth_selfDO",
         "owl_ro_5blk_dmorth", "owl_ro_5blk_dmorth_selfDO",
+        "string_v12_expdb_krr_selfDO", "zo1_string_v12_op_selfDO",
         "cpx_plus_direct_go_vi", "cpx_plus_direct_go_vi_selfDO",
         "mkl_go_obo_true_vi", "mkl_go_obo_true_vi_selfDO",
         "mkl_goplus_no_vi", "mkl_goplus_no_vi_selfDO",
@@ -1080,6 +1100,7 @@ def main():
         "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_DMOrth_selfDO",
         "KRR_PRESAGE_F40_TierMKL_plus_Cpx_selfDO", "KRR_PRESAGE_F40_TierMKL_plus_CpxGO_selfDO",
         "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO",
+        "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_p0_selfDO",
         "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO",
         "string_plus_untyped_go_selfDO", "string_plus_ckg_pert",
         "track_b_other_only_selfDO", "track_b_other_plus_ckg_pert",
@@ -1166,9 +1187,9 @@ def main():
 
     (CONF_DIR / "MASTER_CONFIRMATORY_REPORT.md").write_text("\n".join(lines) + "\n")
 
-    # 4. Generate strictly checked LaTeX macros (ZERO hand-typed numbers in results.tex!)
+    # 4. Generate strictly checked LaTeX macros (ZERO hand-typed numbers; ZERO \fontsize overrides)
     mlines = [
-        "% Auto-generated by scripts/compile_confirmatory_results.py (v1.4.0) — DO NOT EDIT BY HAND",
+        "% Auto-generated by scripts/compile_confirmatory_results.py (v1.5.0) — DO NOT EDIT BY HAND",
         "\\makeatletter",
         "\\newcommand{\\ckg@lookup}[2]{%",
         "  \\@ifundefined{#1@#2}{\\PackageError{ckg}{Undefined macro #1@#2}{Check gen_confirmatory_macros.tex}}{\\csname #1@#2\\endcsname}%",
@@ -1184,7 +1205,7 @@ def main():
         "\\newcommand{\\ckgprsg}[1]{\\ckg@lookup{ckgprsg}{#1}}",
         "\\newcommand{\\ckggears}[1]{\\ckg@lookup{ckggears}{#1}}",
         "\\newcommand{\\ckgcpx}[1]{\\ckg@lookup{ckgcpx}{#1}}",
-        "\\newcommand{\\ccell}[2]{\\begin{tabular}{@{}c@{}}#1\\\\[-1.6pt]{\\fontsize{4.4}{5.0}\\selectfont #2}\\end{tabular}}",
+        "\\newcommand{\\ccell}[2]{\\begin{tabular}{@{}c@{}}#1\\\\{\\scriptsize #2}\\end{tabular}}",
         "\\makeatother",
     ]
     emitted: set[Tuple[str, str]] = set()
@@ -1221,13 +1242,13 @@ def main():
         for mname, md in dmap.items():
             if mname.startswith("_") or mname.endswith("_ens"):
                 continue
-            for sl in (
-                "all", "untouched", "no_cpx", "has_cpx", "in_cp", "out_cp", "out_cp_owl",
-                "untouched_no_cpx", "untouched_has_cpx", "untouched_in_cp", "untouched_out_cp", "untouched_out_cp_owl",
-            ):
+            for sl in ("all", "untouched", "in_cp"):
                 if not md.get(sl):
                     continue
-                for mk, v in md[sl].items():
+                for mk in ("r_sys_orth", "r_sys", "top20_mse", "retrieval"):
+                    if mk not in md[sl]:
+                        continue
+                    v = md[sl][mk]
                     suffix = "" if sl == "all" else f".{sl}"
                     for t in tags:
                         add_macro("ckgval", f"{t}.{mname}{suffix}.{mk}", f"{v:.3f}")
@@ -1465,7 +1486,7 @@ def main():
         if not pe:
             raise FileNotFoundError(
                 f"Missing official Genentech/PRESAGE parity outputs for {ds} in {CONF_DIR}. "
-                "Download per_pert_metrics_v1.4.0.tar.gz or run scripts/run_official_presage_parity.py."
+                "Download per_pert_metrics_v1.5.0.tar.gz or run scripts/run_official_presage_parity.py."
             )
         for vtag, vd in pe["variants"].items():
             short_v = vtag.replace("Official_PRESAGE_", "")
@@ -1495,6 +1516,24 @@ def main():
         if off_f40_o is not None and "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO" in summary_by_ds[ds]:
             add_macro("ckgprsg", f"{dtag}.TierMKL_OWLOrth_vs_OffF40_orth.d", fmt_signed(summary_by_ds[ds]["KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO"]["untouched"]["r_sys_orth"] - off_f40_o))
 
+    # 4f2. Exact 85% train-only Official Genentech/PRESAGE parity macros (R6.5)
+    if presage_tronly_data and "datasets" in presage_tronly_data:
+        for ds in ("replogle_k562_essential", "replogle_rpe1_essential"):
+            dtag = DS_SHORT[ds]
+            pt = presage_tronly_data["datasets"].get(ds)
+            if not pt:
+                continue
+            add_macro("ckgprsg", f"{dtag}.tronly.n_tr", f"{pt['n_train_only']}")
+            add_macro("ckgprsg", f"{dtag}.tronly.n_te", f"{pt['n_test']}")
+            for mname, md in pt["summary"].items():
+                for mk in ("r_sys_orth", "r_sys", "top20_mse", "r_delta", "retrieval"):
+                    if mk in md:
+                        add_macro("ckgprsg", f"{dtag}.tronly.{mname}.{mk}", f"{md[mk]:.3f}")
+            for cname, cr in pt["contrasts"].items():
+                add_macro("ckgprsg", f"{dtag}.tronly.{cname}.d", fmt_signed(cr["delta"]))
+                add_macro("ckgprsg", f"{dtag}.tronly.{cname}.ci", fmt_ci(cr["ci_lo"], cr["ci_hi"]))
+                add_macro("ckgprsg", f"{dtag}.tronly.{cname}.p", fmt_p_exact_tex(cr["p_raw"]))
+
     # 4g. Helper summary macros so manuscript prose & captions hold zero typed benchmark literals
     if orion_p1_p8_holm:
         add_macro("ckgval", "HEK.min_primary_ph", f"{min(orion_p1_p8_holm.values()):.2f}")
@@ -1520,45 +1559,111 @@ def main():
     if pre22_d:
         add_macro("ckgval", "Pre2022.abs_min", f"{min(pre22_d):.3f}")
         add_macro("ckgval", "Pre2022.abs_max", f"{max(pre22_d):.3f}")
+    # Active-screen Zo-1 single-screen arm range (R6.10)
+    zo1_act = [summary_by_ds[d]["zo1_string_v12_op_selfDO"]["untouched"]["r_sys_orth"] for d in MAIN_DATASETS if "zo1_string_v12_op_selfDO" in summary_by_ds[d]]
+    if zo1_act:
+        add_macro("ckgval", "Active.zo1.r_sys_orth.min", f"{min(zo1_act):.3f}")
+        add_macro("ckgval", "Active.zo1.r_sys_orth.max", f"{max(zo1_act):.3f}")
+    # HCT116 empirical mean-axis diagnostics & tie-corrected retrieval (R6.3, R6.9)
+    hct_diag_aliases = {
+        "no_change": "no_change",
+        "const_off_axis": "const_off_axis",
+        "2blkIDF": "cpx_vs_rest_2block_idf_selfDO",
+        "K35": "KRR_PRESAGE_Knowledge_35_selfDO",
+        "F40": "KRR_PRESAGE_Full_40_selfDO",
+        "TierMKL": "KRR_PRESAGE_F40_TierMKL_selfDO",
+        "TierCpxIDF": "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO",
+        "OWL5MSE": "owl_ro_5blk_mse_selfDO",
+        "OWLOrth": "owl_ro_5blk_dmorth_selfDO",
+        "TierOWLMSE": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO",
+        "TierOWLOrth": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO",
+    }
+    hct_ea_m = endpoint_audit.get("screens", {}).get("orion_hct116", {}).get("models", {})
+    for alias, mk in hct_diag_aliases.items():
+        md = hct_ea_m.get(mk, {}).get("full_all")
+        if not md:
+            continue
+        add_macro("ckgval", f"HCT.diag.{alias}.orth", f"{md['r_sys_orth']:.3f}")
+        add_macro("ckgval", f"HCT.diag.{alias}.rsys", f"{md['r_sys']:.3f}")
+        add_macro("ckgval", f"HCT.diag.{alias}.rdel", f"{md.get('r_delta', 0.0):.3f}")
+        add_macro("ckgval", f"HCT.diag.{alias}.mse", f"{md['top20_mse']:.4f}")
+        add_macro("ckgval", f"HCT.diag.{alias}.retr", f"{md.get('retrieval', 0.5):.3f}")
+        add_macro("ckgval", f"HCT.diag.{alias}.mean_a", fmt_signed(md.get("mean_a_hat", 0.0)))
+        add_macro("ckgval", f"HCT.diag.{alias}.corr_a", fmt_signed(md.get("corr_a_hat_a_obs", 0.0)))
 
     MACRO_OUT.parent.mkdir(parents=True, exist_ok=True)
     MACRO_OUT.write_text("\n".join(mlines) + "\n")
 
     # 5. Auto-generate Table 1 (7 columns: K562 | RPE1 | HepG2 | Jurkat | GWPS | HEK* | HCT*)
-    # Shows r_sys_orth (r_sys) uniformly across IDF core models, No-change null, OWL-RO, and DM-OrthMKL
+    # Pure template typography (ZERO \fontsize, ZERO \arraystretch, ZERO \tabcolsep overrides)
     t1_datasets = [d for d in PRIMARY_TABLE_DATASETS if d in summary_by_ds]
-    t1_rows = [
-        ("Constant train mean", "train_mean", "null"),
-        ("No-change ($p = 0$)", "no_change", "null"),
-        ("Shuffled ontology (no shift)", "shuffled_ckg", "null"),
-        ("LPM two-sided (no shift)", "lpm_selftrained_exact", "single"),
-        ("GO-Plus SVD-128 (+shift)", "go_lsa_svd_krr_selfDO", "single"),
-        ("GenePert ridge (+shift)", "genepert_ridge_selfDO", "single"),
-        ("Untyped GO KRR (+shift)", "untyped_go_krr_selfDO", "single"),
-        ("Flat concat IDF (+shift)", "flat_concat_idf_selfDO", "single"),
-        ("Complex Portal IDF (+shift)", "complex_only_idf_selfDO", "single"),
-        ("Complex $|$ GO 2-blk IDF", "cpx_vs_rest_2block_idf_selfDO", "single"),
-        ("7-block ontology IDF", "ckg_pert_idf_selfDO", "single"),
-        ("Flat OWL-RO concat (DM)", "flat_owl_ro_concat_dmorth_selfDO", "single"),
-        ("OWL-RO 5-block (MSE)", "owl_ro_5blk_mse_selfDO", "single"),
-        ("OWL-Orth (OWL-RO + DM)", "owl_ro_5blk_dmorth_selfDO", "single"),
-        ("PRESAGE KRR K35 (+shift)", "KRR_PRESAGE_Knowledge_35_selfDO", "single"),
-        ("PRESAGE KRR F40 (+shift)", "KRR_PRESAGE_Full_40_selfDO", "multi"),
-        ("PRESAGE F40 Tier-MKL", "KRR_PRESAGE_F40_TierMKL_selfDO", "multi"),
-        ("Tier-MKL + CpxIDF (MSE)", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "multi"),
-        ("Tier-MKL + OWL-RO (MSE)", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO", "multi"),
-        ("Tier-MKL + DM-Orth (no Cpx)", "KRR_PRESAGE_F40_TierMKL_DMOrth_selfDO", "multi"),
-        ("Tier-MKL + OWL-Orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "multi"),
-        ("PRESAGE KRR F40 + 7-blk", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
-        ("TxPert$^{\\ddagger}$ / PertAdapt$^{\\ddagger}$ (GO $r_{\\mathrm{sys}}$)", "__neural_slash__", "ref"),
-        ("Cross-screen / +7-blk ($r_{\\mathrm{sys}}$)", "__cross__", "ref"),
+    t1_rows_main = [
+        ("Train mean", "train_mean", "null"),
+        ("No-change ($p{=}0$)", "no_change", "null"),
+        ("Shuffled ontology", "shuffled_ckg", "null"),
+        ("GO-Plus SVD-128", "go_lsa_svd_krr_selfDO", "single"),
+        ("Untyped GO KRR", "untyped_go_krr_selfDO", "single"),
+        ("Cpx $|$ GO 2-blk", "cpx_vs_rest_2block_idf_selfDO", "single"),
+        ("Zo-1 arm (STRv12)", "zo1_string_v12_op_selfDO", "single"),
+        ("Rand 5-blk (MSE)", "rand_5blk_owl_mse_selfDO", "single"),
+        ("OWL-RO (MSE)", "owl_ro_5blk_mse_selfDO", "single"),
+        ("OWL-Orth", "owl_ro_5blk_dmorth_selfDO", "single"),
+        ("PRESAGE K35", "KRR_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("PRESAGE F40", "KRR_PRESAGE_Full_40_selfDO", "multi"),
+        ("F40 Tier-MKL", "KRR_PRESAGE_F40_TierMKL_selfDO", "multi"),
+        ("Tier+CpxIDF", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "multi"),
+        ("Tier+OWL-RO", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO", "multi"),
+        ("Tier+OWL-Orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "multi"),
+        ("F40 + 7-blk", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("Cross-scr / +7-blk", "__cross__", "ref"),
+    ]
+    t1_rows_full = [
+        ("Train mean", "train_mean", "null"),
+        ("No-change ($p{=}0$)", "no_change", "null"),
+        ("Shuffled (no shift)", "shuffled_ckg", "null"),
+        ("LPM two-sided", "lpm_selftrained_exact", "single"),
+        ("GO-Plus SVD-128", "go_lsa_svd_krr_selfDO", "single"),
+        ("GenePert ridge", "genepert_ridge_selfDO", "single"),
+        ("Untyped GO KRR", "untyped_go_krr_selfDO", "single"),
+        ("Flat concat IDF", "flat_concat_idf_selfDO", "single"),
+        ("Complex Portal IDF", "complex_only_idf_selfDO", "single"),
+        ("Cpx $|$ GO 2-blk IDF", "cpx_vs_rest_2block_idf_selfDO", "single"),
+        ("7-blk ontology IDF", "ckg_pert_idf_selfDO", "single"),
+        ("STRING v12 KRR", "string_v12_expdb_krr_selfDO", "single"),
+        ("Zo-1 arm (STRv12)", "zo1_string_v12_op_selfDO", "single"),
+        ("Flat OWL-RO (MSE)", "flat_owl_ro_concat_mse_selfDO", "single"),
+        ("Rand 5-blk (MSE)", "rand_5blk_owl_mse_selfDO", "single"),
+        ("OWL-RO Eq-norm", "owl_ro_5blk_eqnorm_mse_selfDO", "single"),
+        ("OWL-RO (MSE)", "owl_ro_5blk_mse_selfDO", "single"),
+        ("Flat OWL-RO (DM)", "flat_owl_ro_concat_dmorth_selfDO", "single"),
+        ("Rand 5-blk (DM)", "rand_5blk_owl_dmorth_selfDO", "single"),
+        ("OWL-RO DM ($p{=}0$)", "owl_ro_5blk_dmorth_p0_selfDO", "single"),
+        ("OWL-Orth", "owl_ro_5blk_dmorth_selfDO", "single"),
+        ("PRESAGE K35", "KRR_PRESAGE_Knowledge_35_selfDO", "single"),
+        ("PRESAGE F40", "KRR_PRESAGE_Full_40_selfDO", "multi"),
+        ("F40 Tier-MKL", "KRR_PRESAGE_F40_TierMKL_selfDO", "multi"),
+        ("Tier+CpxIDF", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "multi"),
+        ("Tier+OWL-RO", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO", "multi"),
+        ("Tier+DM (no Cpx)", "KRR_PRESAGE_F40_TierMKL_DMOrth_selfDO", "multi"),
+        ("Tier+OWL ($p{=}0$)", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_p0_selfDO", "multi"),
+        ("Tier+OWL-Orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "multi"),
+        ("F40 + 7-blk", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("TxPert$^{\\ddagger}$/PertAdapt$^{\\ddagger}$", "__neural_slash__", "ref"),
+        ("Cross-scr / +7-blk", "__cross__", "ref"),
     ]
 
-    def write_master_table(sl_key: str, out_name: str, caption: str, label: str, metric_mode: str = "orth_and_sys"):
+    def write_master_table(
+        sl_key: str,
+        out_name: str,
+        caption: str,
+        label: str,
+        rows_spec: List[Tuple[str, str, str]],
+        metric_mode: str = "orth_and_sys",
+    ):
         best_p: Dict[Tuple[str, str], float] = {}
         best_s: Dict[Tuple[str, str], float] = {}
         for grp in ("single", "multi"):
-            grp_keys = [mk for _, mk, g in t1_rows if g == grp and not mk.startswith("__")]
+            grp_keys = [mk for _, mk, g in rows_spec if g == grp and not mk.startswith("__")]
             for ds in t1_datasets:
                 if metric_mode == "orth_and_sys":
                     p_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys_orth"], 3) for mk in grp_keys if mk in summary_by_ds.get(ds, {}) and "r_sys_orth" in summary_by_ds[ds][mk].get(sl_key, {})]
@@ -1589,24 +1694,22 @@ def main():
                 col_hdrs.append(f"{DS_SHORT[ds]} ({cnt['n_obs']:,})".replace(",", "{,}"))
 
         t1_lines = [
-            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.4.0) — DO NOT EDIT BY HAND",
+            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.5.0) — DO NOT EDIT BY HAND",
             "\\begin{table*}[t]",
             f"\\caption{{{caption}\\label{{{label}}}}}",
             "\\centering",
             "\\scriptsize",
-            "\\renewcommand{\\arraystretch}{0.80}",
-            "\\setlength{\\tabcolsep}{1.1pt}",
             "\\begin{tabular}{@{}l" + "c" * len(t1_datasets) + "@{}}",
             "\\toprule",
             "Model & " + " & ".join(col_hdrs) + " \\\\",
             "\\midrule",
         ]
-        mid_breaks = {"shuffled_ckg", "genepert_ridge_selfDO", "owl_ro_5blk_dmorth_selfDO", "KRR_PRESAGE_Knowledge_35_selfDO", "KRR_PRESAGE_Full_40_plus_CKG_selfDO"}
+        mid_breaks = {"shuffled_ckg", "owl_ro_5blk_dmorth_selfDO", "KRR_PRESAGE_Knowledge_35_selfDO", "KRR_PRESAGE_Full_40_plus_CKG_selfDO"}
         pair_rows = {
             "__neural_slash__": ("TxPert_GO_untyped_selfDO", "PertAdapt_GO_untyped_selfDO"),
             "__cross__": ("track_b_other_only_selfDO", "track_b_other_plus_ckg_pert"),
         }
-        for lbl, mkey, grp in t1_rows:
+        for lbl, mkey, grp in rows_spec:
             if mkey in pair_rows:
                 ka, kb = pair_rows[mkey]
                 cells = []
@@ -1614,9 +1717,9 @@ def main():
                     ma_d = summary_by_ds[ds].get(ka, {}).get(sl_key)
                     mb_d = summary_by_ds[ds].get(kb, {}).get(sl_key)
                     if ma_d and mb_d:
-                        cells.append(f"{ma_d['r_sys']:.3f} / {mb_d['r_sys']:.3f}")
+                        cells.append(f"{ma_d['r_sys']:.3f}/{mb_d['r_sys']:.3f}")
                     elif ma_d:
-                        cells.append(f"{ma_d['r_sys']:.3f} / --")
+                        cells.append(f"{ma_d['r_sys']:.3f}/--")
                     else:
                         cells.append("--")
                 t1_lines.append(f"{lbl} & " + " & ".join(cells) + " \\\\")
@@ -1664,30 +1767,31 @@ def main():
     n_hct_str = f"{summary_by_ds['orion_hct116']['_counts']['n_obs']:,}".replace(",", "{,}")
     n_act_str = f"{act_n_unt:,}".replace(",", "{,}")
     cap_t1 = (
-        f"Unified benchmark on exploratory splits (fold~0 Nadig/GWPS, seed~1 K562/RPE1; $n{{=}}{n_act_str}$) "
-        f"and X-Atlas/Orion holdouts (HEK* $n{{=}}{n_hek_str}$, HCT* $n{{=}}{n_hct_str}$, 5-fold CV, pre-2024 GO-Plus/GAF). "
-        f"Cells show $r_{{\\mathrm{{sys}}}}^{{\\perp}}$ ($\\uparrow$, zero-null primary endpoint) and standard $r_{{\\mathrm{{sys}}}}$ "
-        f"(parentheses); models below LPM use +shift and IDF weighting. HEK*/HCT* OWL-RO and DM-OrthMKL rows are second-generation "
-        f"out-of-sample evaluations. Bottom rows show standard $r_{{\\mathrm{{sys}}}}$ for local adaptations ($^{{\\ddagger}}$) and "
-        f"cross-screen transfer. Bold marks column best within single-screen non-wet-lab vs multi-source PRESAGE tiers."
+        f"Exploratory benchmark on non-dev splits ($n{{=}}{n_act_str}$) and Orion holdouts "
+        f"(HEK* $n{{=}}{n_hek_str}$, HCT* $n{{=}}{n_hct_str}$, 5-fold CV, pre-2024 GO-Plus/GAF): "
+        f"$r_{{\\mathrm{{sys}}}}^{{\\perp}}$ ($\\uparrow$) and $r_{{\\mathrm{{sys}}}}$ (parens); "
+        f"models below Shuffled use +shift and IDF. Full 32-row CV and MSE in Supplementary Tables~S1--S2; "
+        f"bottom row gives cross-screen $r_{{\\mathrm{{sys}}}}$. Bold marks column best per tier."
     )
-    write_master_table("untouched", "gen_table1_untouched.tex", cap_t1, "tab:master", metric_mode="orth_and_sys")
+    write_master_table("untouched", "gen_table1_untouched.tex", cap_t1, "tab:master", t1_rows_main, metric_mode="orth_and_sys")
     write_master_table(
         "all",
         "gen_table1_master.tex",
-        "Full cross-validation Perturb-seq benchmark ($r_{\\mathrm{sys}}^{\\perp}$ and standard $r_{\\mathrm{sys}}$) across all folds/seeds plus HEK293T and HCT116. Format as in Table~\\ref{tab:master}.",
+        "Full cross-validation Perturb-seq benchmark ($r_{\\mathrm{sys}}^{\\perp}$ and standard $r_{\\mathrm{sys}}$) across all folds/seeds plus HEK293T and HCT116, including all supplementary baselines, surgical controls, and local 3-seed pseudobulk neural plug-ins ($^{\\ddagger}$).",
         "tab:master_full",
+        t1_rows_full,
         metric_mode="orth_and_sys",
     )
     write_master_table(
         "untouched",
         "gen_table1_mse.tex",
-        "Standard $r_{\\mathrm{sys}}$ and top-20 control-delta MSE (parentheses) on the Table~\\ref{tab:master} splits.",
+        "Standard $r_{\\mathrm{sys}}$ and whole-profile top-20 control-delta MSE (parentheses) on the Table~1 splits across all 32 predictor rows ($^{\\ddagger}$local 3-seed pseudobulk neural plug-ins).",
         "tab:master_mse",
+        t1_rows_full,
         metric_mode="sys_and_mse",
     )
 
-    # 6. Auto-generate Table 2 (8 columns including GWPS CPX-OOD, EXPLICIT ASYMMETRIC [lo, hi] bounds on r_sys_orth!)
+    # 6. Auto-generate Main Table 2 (7 columns, pure template typography) + Supplementary Table S3 & S4
     def sig_stars(p: float) -> str:
         if p < 0.001:
             return "$^{***}$"
@@ -1711,15 +1815,35 @@ def main():
         "H4i_PertAdapt_CKGDO_vs_GODO_rsys",
     }
 
-    t2_rows = [
+    t2_rows_main = [
+        ("2-blk IDF vs Untyped GO", "O_2blkIDF_vs_UntypedGO"),
+        ("OWL-RO vs Flat (MSE)", "O_OWL5MSE_vs_FlatOWLMSE"),
+        ("OWL-RO vs Rand 5-blk", "O_OWL5MSE_vs_Rand5MSE"),
+        ("OWL-RO vs Eq-norm", "O_OWL5MSE_vs_EqNormMSE"),
+        ("OWL-Orth vs Rand 5-blk", "O_OWLOrth_vs_Rand5DM"),
+        ("OWL-Orth vs $p{=}0$", "O_OWLOrth_vs_OWLOrthP0"),
+        ("OWL-Orth vs 2-blk IDF", "O_OWLOrth_vs_2blkIDF"),
+        ("OWL-Orth vs No-Bridge", "O_OWLOrth_vs_NoBridgeDM"),
+        ("Tier+OWL vs Tier (MSE)", "O_TierMKL_CpxOWLMSE_vs_TierMKL"),
+        ("Tier+OWL-Orth vs Tier", "O_TierMKL_OWLOrth_vs_TierMKL"),
+        ("Tier+OWL-Orth vs +Cpx", "O_TierMKL_OWLOrth_vs_TierMKLCpxIDF"),
+        ("Tier+OWL-Orth vs $p{=}0$", "O_TierMKL_OWLOrth_vs_P0"),
+    ]
+    t2_rows_supp = [
         ("2-blk IDF vs Untyped GO", "O_2blkIDF_vs_UntypedGO"),
         ("2-blk IDF vs Flat IDF", "O_2blkIDF_vs_FlatIDF"),
         ("OWL-RO vs Flat (MSE)", "O_OWL5MSE_vs_FlatOWLMSE"),
+        ("OWL-RO vs Rand 5-blk (MSE)", "O_OWL5MSE_vs_Rand5MSE"),
+        ("OWL-RO vs Eq-norm (MSE)", "O_OWL5MSE_vs_EqNormMSE"),
         ("OWL-RO vs 2-blk (MSE)", "O_OWL5MSE_vs_2blkIDF"),
         ("OWL-Orth vs Flat (DM)", "O_OWLOrth_vs_FlatOWLDM"),
+        ("OWL-Orth vs Rand 5-blk (DM)", "O_OWLOrth_vs_Rand5DM"),
+        ("OWL-Orth vs Untemp. ($p{=}0$)", "O_OWLOrth_vs_OWLOrthP0"),
+        ("OWL-Orth ($p{=}0$) vs MSE", "O_OWLOrthP0_vs_OWL5MSE"),
+        ("OWL-Orth vs OWL-RO (MSE)", "O_OWLOrth_vs_OWL5MSE"),
         ("OWL-Orth vs 2-blk IDF", "O_OWLOrth_vs_2blkIDF"),
-        ("OWL-Orth vs OWL-RO", "O_OWLOrth_vs_OWL5MSE"),
         ("OWL-Orth vs No-Bridge", "O_OWLOrth_vs_NoBridgeDM"),
+        ("OWL-Orth vs Zo-1 (STRv12)", "O_OWLOrth_vs_Zo1"),
         ("OWL-Orth vs F40 (all)", "O_OWLOrth_vs_F40"),
         ("\\quad $\\ge$2 complex mates", "O_OWLOrth_vs_F40_hasCPX"),
         ("\\quad $<$2 complex mates", "O_OWLOrth_vs_F40_noCPX"),
@@ -1727,95 +1851,102 @@ def main():
         ("Tier+OWL vs Tier (MSE)", "O_TierMKL_CpxOWLMSE_vs_TierMKL"),
         ("Tier+OWL-Orth vs Tier", "O_TierMKL_OWLOrth_vs_TierMKL"),
         ("Tier+OWL-Orth vs +CpxIDF", "O_TierMKL_OWLOrth_vs_TierMKLCpxIDF"),
+        ("Tier+OWL-Orth vs Untemp.", "O_TierMKL_OWLOrth_vs_P0"),
+        ("Tier+OWL-Orth vs Zo-1", "O_TierMKL_OWLOrth_vs_Zo1"),
         ("TxPert$^{\\ddagger}$ 7-blk vs GO", "H4a_TxPert_CKGDO_vs_GODO_rsys"),
         ("GATPool$^{\\ddagger}$ F40+7-blk", "H4f_PRESAGE_F40_CKGDO_vs_DO_rsys"),
         ("PertAdapt$^{\\ddagger}$ 7-blk vs GO", "H4i_PertAdapt_CKGDO_vs_GODO_rsys"),
     ]
-    t2_breaks = {"O_OWLOrth_vs_NoBridgeDM", "O_TierMKL_OWLOrth_vs_TierMKLCpxIDF"}
-    t2_datasets = [d for d in ALL_DATASETS if d in summary_by_ds]
+    t2_breaks = {"O_OWLOrth_vs_NoBridgeDM", "O_TierMKL_OWLOrth_vs_P0", "O_TierMKL_OWLOrth_vs_Zo1"}
+    t2_datasets_main = [d for d in ALL_DATASETS if d in summary_by_ds and d != "orion_hek293t"]
+    t2_datasets_all = [d for d in ALL_DATASETS if d in summary_by_ds]
 
-    # Programmatic HEK min primary Holm p & OOD counts for caption (zero typed literals, R5.13)
     hek_min_p = min(orion_p1_p8_holm.values()) if orion_p1_p8_holm else 1.0
     n_ood_str = f"{summary_by_ds['replogle_k562_gwps_cpx_ood']['_counts']['n_obs']:,}".replace(",", "{,}")
     cap_t2 = (
-        f"$2\\times 2$ factorial ablations: paired $\\Delta r_{{\\mathrm{{sys}}}}^{{\\perp}}$ with asymmetric 95\\% "
-        f"component-cluster bootstrap bounds $[\\mathrm{{lo}},\\mathrm{{hi}}]$ (5{{,}}000 draws; leading zeros omitted) "
-        f"across exploratory splits, GWPS OOD ($n{{=}}{n_ood_str}$, 5-fold CV), and Orion HEK*/HCT* (+shift throughout). "
-        f"Sign-flip stars ($^{{*}}p{{<}}0.05$, $^{{**}}p{{<}}0.01$, $^{{***}}p{{<}}0.001$; 10{{,}}000 perms): within-row Holm "
-        f"on active/OOD screens; second-generation HEK*/HCT* cells carry no stars (registered HEK* P1--P8 $p_{{\\mathrm{{Holm}}}}{{\\ge}}{hek_min_p:.2f}$; "
-        f"HCT* H1--H8 and S1--S5 in Section~\\ref{{sec:res-orion}}). Neural plug-ins ($^{{\\ddagger}}$) list per-seed $\\Delta r_{{\\mathrm{{sys}}}}$ ($s_0/s_1/s_2$)."
+        f"Exploratory surgical ablations isolating ontology semantics (flat, randomized 5-block, equal-weight) and "
+        f"power tempering ($p{{=}}0$): paired $\\Delta r_{{\\mathrm{{sys}}}}^{{\\perp}}$ with asymmetric 95\\% cluster-bootstrap "
+        f"bounds $[\\mathrm{{lo}},\\mathrm{{hi}}]$ (5{{,}}000 draws; leading zeros omitted) across non-dev splits, full GWPS OOD "
+        f"($n{{=}}{n_ood_str}$), and HCT* (+shift). Stars ($^{{*}}p{{<}}0.05$, $^{{**}}p{{<}}0.01$, $^{{***}}p{{<}}0.001$; "
+        f"10{{,}}000 sign-flips): row-wise Holm on active/OOD; exploratory HCT* unstarred (HEK*, strata, Zo-1, full CV, neural "
+        f"plug-ins in Supplementary Tables~S3--S4; registered HEK* P1--P8 $p_{{\\mathrm{{Holm}}}}{{\\ge}}{hek_min_p:.2f}$)."
     )
 
-    for sl_name, csrc, out_tex, cap, lbl in [
-        ("untouched", contrasts_unt, "gen_table2_ablations.tex", cap_t2, "tab:contrasts"),
+    for sl_name, csrc, out_tex, cap, lbl, rspec, dlist, font_cmd in [
+        ("untouched", contrasts_unt, "gen_table2_ablations.tex", cap_t2, "tab:contrasts", t2_rows_main, t2_datasets_main, "\\scriptsize"),
+        (
+            "untouched",
+            contrasts_unt,
+            "gen_table2_supp.tex",
+            "Extended exploratory ablations across all eight screens including HEK293T, complex-mate stratification, Zo-1 contrasts, and three-seed local pseudobulk neural plug-ins ($^{\\ddagger}$, per-seed $\\Delta r_{\\mathrm{sys}}$ $s_0/s_1/s_2$). Format as in Table~2.",
+            "tab:supp_ablations",
+            t2_rows_supp,
+            t2_datasets_all,
+            "\\scriptsize",
+        ),
         (
             "all",
             contrasts_all,
             "gen_table2_fullcv.tex",
-            "Paired $\\Delta r_{\\mathrm{sys}}^{\\perp}$ contrasts with explicit asymmetric 95\\% cluster-bootstrap intervals on full cross-validation plus HEK293T and HCT116. Format as in Table~\\ref{tab:contrasts}.",
+            "Full cross-validation paired $\\Delta r_{\\mathrm{sys}}^{\\perp}$ contrasts with asymmetric 95\\% cluster-bootstrap intervals across all eight screens. Format as in Table~2.",
             "tab:contrasts_fullcv",
+            t2_rows_supp,
+            t2_datasets_all,
+            "\\scriptsize",
         ),
     ]:
         hdr_cols = [
             ("HEK*" if d == "orion_hek293t" else ("HCT*" if d == "orion_hct116" else ("OOD" if d == "replogle_k562_gwps_cpx_ood" else DS_SHORT[d])))
-            for d in t2_datasets
+            for d in dlist
         ]
+        t2_env = "sidewaystable*" if out_tex in ("gen_table2_supp.tex", "gen_table2_fullcv.tex") else "table*"
         t2_lines = [
-            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.4.0) — DO NOT EDIT BY HAND",
-            "\\begin{table*}[t]",
+            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.5.0) — DO NOT EDIT BY HAND",
+            f"\\begin{{{t2_env}}}[t]",
             f"\\caption{{{cap}\\label{{{lbl}}}}}",
             "\\centering",
-            "\\fontsize{6.0}{6.9}\\selectfont",
-            "\\renewcommand{\\arraystretch}{0.81}",
-            "\\setlength{\\tabcolsep}{0.35pt}",
-            "\\begin{tabular}{@{}l" + "c" * len(t2_datasets) + "@{}}",
+            font_cmd,
+            "\\begin{tabular}{@{}l" + "c" * len(dlist) + "@{}}",
             "\\toprule",
             "Contrast ($\\Delta r_{\\mathrm{sys}}^{\\perp}$) & " + " & ".join(hdr_cols) + " \\\\",
             "\\midrule",
         ]
-        for rlbl, ckey in t2_rows:
-            # For OOD column in untouched table, show full 5-fold OOD (all 3,646 targets)
+        for ridx, (rlbl, ckey) in enumerate(rspec):
             per_ds = csrc.get(ckey, {}).get("per_dataset", {})
             per_ds_all = contrasts_all.get(ckey, {}).get("per_dataset", {})
             cells = []
-            for ds in t2_datasets:
+            for ds in dlist:
                 r = per_ds_all.get(ds) if (sl_name == "untouched" and ds == "replogle_k562_gwps_cpx_ood") else per_ds.get(ds)
                 if r is None:
                     cells.append("--")
                 elif ckey in neural_ckeys and r.get("seed_deltas"):
-                    cells.append("{\\fontsize{4.4}{5.2}\\selectfont " + "/".join(short_seed(x) for x in r["seed_deltas"]) + "}")
+                    cells.append("/".join(short_seed(x) for x in r["seed_deltas"]))
                 else:
-                    if ds in ("orion_hek293t", "orion_hct116"):
-                        st = ""
-                    else:
-                        st = sig_stars(r["p_holm"])
+                    st = "" if ds in ("orion_hek293t", "orion_hct116") else sig_stars(r["p_holm"])
                     ci_txt = f"[{short_num(r['ci_lo'])},{short_num(r['ci_hi'])}]"
                     cells.append(f"\\ccell{{{short_num(r['delta'])}{st}}}{{{ci_txt}}}")
             t2_lines.append(f"{rlbl} & " + " & ".join(cells) + " \\\\")
-            if ckey in t2_breaks:
+            if ckey in t2_breaks and ridx < len(rspec) - 1:
                 t2_lines.append("\\midrule")
-        t2_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
+        t2_lines += ["\\bottomrule", "\\end{tabular}", f"\\end{{{t2_env}}}"]
         (MACRO_OUT.parent / out_tex).write_text("\n".join(t2_lines) + "\n")
 
-    # 7. Auto-generate Table 3: Matched Official Upstream Neural Validations (Strict train-only PIE + Genentech/PRESAGE)
+    # 7. Auto-generate Table 3: Exact 85% train-only Official Upstream Neural Parity (PIE + Genentech/PRESAGE)
     t3_cap = (
-        "Official upstream baseline validations. (a)~\\texttt{ArcInstitute/PIE} (79.1M params, pinned \\texttt{PIE\\_sources}) "
-        "retrained on single-screen splits of \\texttt{PIE\\_replogle\\_nadig\\_essential} vs kernels trained on identical 85\\% "
-        "train-only rows (excluding PIE validation genes); entries show $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$) and "
-        "paired $\\Delta r_{\\mathrm{sys}}^{\\perp}$ with 95\\% component-cluster CIs (4-screen Holm $^{*}p{<}0.05$, $^{***}p{<}0.001$). "
-        "(b)~Unmodified \\texttt{Genentech/PRESAGE} (3-seed mean, seed~1, +shift) vs local GATPool and kernels on $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$) and top-20 MSE."
+        "Exact 85\\% train-only official upstream parity (excluding each neural model's 15\\% validation split from "
+        "kernel fitting, $\\mu_{\\mathrm{tr}}$, and +shift). (a)~\\texttt{ArcInstitute/PIE} (79.1M params, single-screen splits; "
+        "4-screen Holm $^{***}p{<}0.001$). (b)~Unmodified \\texttt{Genentech/PRESAGE} (3-seed mean, seed~1; K562 623/272, "
+        "RPE1 880/384; raw cluster sign-flip $^{***}p{<}0.001$)."
     )
     t3_lines = [
-        "% Auto-generated by scripts/compile_confirmatory_results.py (v1.4.0) — DO NOT EDIT BY HAND",
+        "% Auto-generated by scripts/compile_confirmatory_results.py (v1.5.0) — DO NOT EDIT BY HAND",
         "\\begin{table*}[t]",
         f"\\caption{{{t3_cap}\\label{{tab:upstream}}}}",
         "\\centering",
         "\\scriptsize",
-        "\\renewcommand{\\arraystretch}{0.80}",
-        "\\setlength{\\tabcolsep}{2.0pt}",
         "\\begin{tabular}{@{}lcccc@{}}",
         "\\toprule",
-        "\\multicolumn{5}{@{}l}{\\textbf{(a) Strict train-only single-screen official \\texttt{ArcInstitute/PIE} parity: $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$)}} \\\\",
+        "\\multicolumn{5}{@{}l}{\\textbf{(a) Exact 85\\% train-only single-screen official \\texttt{ArcInstitute/PIE} parity: $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$)}} \\\\",
         "\\midrule",
     ]
     if pie_data and "contexts" in pie_data:
@@ -1829,10 +1960,8 @@ def main():
         pie_rows = [
             ("No-change ($p = 0$)", "no_change", "null"),
             ("Official PIE (+shift)", "PIE_official_retrained_selfDO", "m"),
-            ("Untyped GO KRR (+shift)", "untyped_go_krr_selfDO", "m"),
             ("Complex $|$ GO 2-blk IDF", "cpx_vs_rest_2block_idf_selfDO", "m"),
             ("OWL-Orth (OWL-RO + DM)", "owl_ro_5blk_dmorth_selfDO", "m"),
-            ("PRESAGE F40 Tier-MKL", "KRR_PRESAGE_F40_TierMKL_selfDO", "m"),
             ("Tier-MKL + CpxIDF (MSE)", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "m"),
             ("Tier-MKL + OWL-Orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "m"),
         ]
@@ -1856,9 +1985,9 @@ def main():
             t3_lines.append(f"{lbl} & " + " & ".join(cells) + " \\\\")
         t3_lines.append("\\midrule")
         for clbl, ck in (
-            ("$\\Delta$ OWL-Orth vs PIE (+shift)", "CKGOrth_vs_PIE_orth"),
-            ("$\\Delta$ Tier-MKL+OWL-Orth vs PIE", "TierMKL_CKGOrth_vs_PIE_orth"),
-            ("$\\Delta$ Tier-MKL+OWL-Orth vs +CpxIDF", "TierMKL_CKGOrth_vs_TierMKLCpxIDF_orth"),
+            ("$\\Delta$ OWL-Orth vs PIE", "CKGOrth_vs_PIE_orth"),
+            ("$\\Delta$ Tier+OWL-Orth vs PIE", "TierMKL_CKGOrth_vs_PIE_orth"),
+            ("$\\Delta$ Tier+OWL-Orth vs +CpxIDF", "TierMKL_CKGOrth_vs_TierMKLCpxIDF_orth"),
         ):
             cells = []
             for c in ctxs:
@@ -1869,39 +1998,36 @@ def main():
                     st = sig_stars(cr["p_holm"])
                     cells.append(f"{short_num(cr['delta'])}{st}\\,[{short_num(cr['ci_lo'])},{short_num(cr['ci_hi'])}]")
             t3_lines.append(f"{clbl} & " + " & ".join(cells) + " \\\\")
+
     t3_lines += [
         "\\midrule",
-        "\\multicolumn{5}{@{}l}{\\textbf{(b) Official unmodified \\texttt{Genentech/PRESAGE} parity (3-seed mean on seed-1 splits, +shift)}} \\\\",
+        "\\multicolumn{5}{@{}l}{\\textbf{(b) Exact 85\\% train-only official \\texttt{Genentech/PRESAGE} parity (3-seed mean, seed~1, +shift)}} \\\\",
         "\\midrule",
-        "Predictor (seed-1 split, +shift) & K562 $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$) & K562 MSE & RPE1 $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$) & RPE1 MSE \\\\",
+        "Predictor (train-only / test) & K562 $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$) & K562 MSE & RPE1 $r_{\\mathrm{sys}}^{\\perp}$ ($r_{\\mathrm{sys}}$) & RPE1 MSE \\\\",
         "\\midrule",
     ]
     t3b_specs = [
-        ("Official \\texttt{Genentech/PRESAGE} K35", "off", "Official_PRESAGE_K35"),
-        ("Official \\texttt{Genentech/PRESAGE} F40", "off", "Official_PRESAGE_F40"),
-        ("Official \\texttt{Genentech/PRESAGE} F40+Cpx", "off", "Official_PRESAGE_F40_plus_Cpx"),
-        ("Local MSE GATPool$^{\\ddagger}$ F40", "loc", "NN_PRESAGE_Full_40_selfDO"),
-        ("Complex $|$ GO 2-blk IDF (kernel)", "loc", "cpx_vs_rest_2block_idf_selfDO"),
-        ("OWL-Orth (standalone ontology)", "loc", "owl_ro_5blk_dmorth_selfDO"),
-        ("Tier-MKL + CpxIDF (MSE)", "loc", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO"),
-        ("Tier-MKL + OWL-Orth", "loc", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO"),
+        ("No-change ($p{=}0$)", "no_change", "null"),
+        ("Official PRESAGE K35", "Official_PRESAGE_K35", "m"),
+        ("Official PRESAGE F40", "Official_PRESAGE_F40", "m"),
+        ("Official PRESAGE F40+Cpx", "Official_PRESAGE_F40_plus_Cpx", "m"),
+        ("OWL-RO 5-block (MSE)", "owl_ro_5blk_mse_selfDO", "m"),
+        ("OWL-Orth (OWL-RO + DM)", "owl_ro_5blk_dmorth_selfDO", "m"),
+        ("Tier-MKL + CpxIDF (MSE)", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "m"),
+        ("Tier-MKL + OWL-Orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "m"),
     ]
-    t3b_rows: List[Tuple[str, List[Optional[Tuple[Optional[float], float, float]]]]] = []
-    for lbl, kind, ka in t3b_specs:
+    pt_ds = presage_tronly_data.get("datasets", {})
+    t3b_rows = []
+    for lbl, ka, grp in t3b_specs:
         rv = []
         for ds in ("replogle_k562_essential", "replogle_rpe1_essential"):
-            if kind == "off":
-                vd = presage_off_data.get(ds, {}).get("variants", {}).get(ka)
-                op_v = ea_op.get(ds, {}).get(ka, {})
-                rv.append((op_v.get("selfDO_r_sys_orth"), vd["mean_selfDO"]["r_sys"], vd["mean_selfDO"]["top20_mse"]) if vd else None)
-            else:
-                md = summary_by_ds.get(ds, {}).get(ka, {}).get("untouched")
-                rv.append((md.get("r_sys_orth"), md["r_sys"], md["top20_mse"]) if md else None)
-        t3b_rows.append((lbl, rv))
-    best_3b_o = [max((round(r[di][0], 3) for _, r in t3b_rows if r[di] and r[di][0] is not None), default=999.0) for di in range(2)]
-    best_3b_s = [max((round(r[di][1], 3) for _, r in t3b_rows if r[di]), default=999.0) for di in range(2)]
-    best_3b_m = [min((round(r[di][2], 3) for _, r in t3b_rows if r[di]), default=-999.0) for di in range(2)]
-    for lbl, rv in t3b_rows:
+            md = pt_ds.get(ds, {}).get("summary", {}).get(ka)
+            rv.append((md["r_sys_orth"], md["r_sys"], md["top20_mse"]) if md else None)
+        t3b_rows.append((lbl, grp, rv))
+    best_3b_o = [max((round(r[di][0], 3) for _, g, r in t3b_rows if g == "m" and r[di]), default=999.0) for di in range(2)]
+    best_3b_s = [max((round(r[di][1], 3) for _, g, r in t3b_rows if g == "m" and r[di]), default=999.0) for di in range(2)]
+    best_3b_m = [min((round(r[di][2], 3) for _, g, r in t3b_rows if g == "m" and r[di]), default=-999.0) for di in range(2)]
+    for lbl, grp, rv in t3b_rows:
         cells = []
         for di in range(2):
             v = rv[di]
@@ -1909,18 +2035,113 @@ def main():
                 cells.extend(["--", "--"])
             else:
                 ro, rs, tm = v
-                ro_s = "--" if ro is None else (f"\\textbf{{{ro:.3f}}}" if round(ro, 3) >= best_3b_o[di] - 1e-9 else f"{ro:.3f}")
-                rs_s = f"\\textbf{{({rs:.3f})}}" if round(rs, 3) >= best_3b_s[di] - 1e-9 else f"({rs:.3f})"
-                tm_s = f"\\textbf{{{tm:.3f}}}" if round(tm, 3) <= best_3b_m[di] + 1e-9 else f"{tm:.3f}"
+                ro_s = f"\\textbf{{{ro:.3f}}}" if (grp == "m" and round(ro, 3) >= best_3b_o[di] - 1e-9) else f"{ro:.3f}"
+                rs_s = f"\\textbf{{({rs:.3f})}}" if (grp == "m" and round(rs, 3) >= best_3b_s[di] - 1e-9) else f"({rs:.3f})"
+                tm_s = f"\\textbf{{{tm:.3f}}}" if (grp == "m" and round(tm, 3) <= best_3b_m[di] + 1e-9) else f"{tm:.3f}"
                 cells.extend([f"{ro_s} {rs_s}", tm_s])
         t3_lines.append(f"{lbl} & " + " & ".join(cells) + " \\\\")
+    if pt_ds:
+        t3_lines.append("\\midrule")
+        for clbl, ck_o, ck_m in (
+            ("$\\Delta$ OWL-Orth vs Off. F40", "OWLOrth_vs_OffF40_orth", "OWLOrth_vs_OffF40_mse"),
+            ("$\\Delta$ Tier+OWL-Orth vs Off. F40", "TierMKL_OWLOrth_vs_OffF40_orth", "TierMKL_OWLOrth_vs_OffF40_mse"),
+        ):
+            cells = []
+            for ds in ("replogle_k562_essential", "replogle_rpe1_essential"):
+                co = pt_ds.get(ds, {}).get("contrasts", {}).get(ck_o)
+                cm = pt_ds.get(ds, {}).get("contrasts", {}).get(ck_m)
+                if co:
+                    st = sig_stars(co["p_raw"])
+                    cells.append(f"{short_num(co['delta'])}{st}\\,[{short_num(co['ci_lo'])},{short_num(co['ci_hi'])}]")
+                else:
+                    cells.append("--")
+                cells.append(f"{cm['delta']:+.3f}" if cm else "--")
+            t3_lines.append(f"{clbl} & " + " & ".join(cells) + " \\\\")
     t3_lines += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
     (MACRO_OUT.parent / "gen_table3_upstream.tex").write_text("\n".join(t3_lines) + "\n")
+
+    # 8. Supplementary Table S5: HCT116 parallel-axis vs orthogonal diagnostic & constant off-axis control (R6.3, R6.9)
+    hct_diag_models = [
+        ("No-change ($p = 0$)", "no_change"),
+        ("Constant off-axis control", "const_off_axis"),
+        ("Untyped GO KRR (+shift)", "untyped_go_krr_selfDO"),
+        ("Complex $|$ GO 2-blk IDF", "cpx_vs_rest_2block_idf_selfDO"),
+        ("OWL-RO 5-block (MSE)", "owl_ro_5blk_mse_selfDO"),
+        ("OWL-Orth (OWL-RO + DM)", "owl_ro_5blk_dmorth_selfDO"),
+        ("PRESAGE KRR K35 (+shift)", "KRR_PRESAGE_Knowledge_35_selfDO"),
+        ("PRESAGE KRR F40 (+shift)", "KRR_PRESAGE_Full_40_selfDO"),
+        ("PRESAGE F40 Tier-MKL", "KRR_PRESAGE_F40_TierMKL_selfDO"),
+        ("Tier-MKL + CpxIDF (MSE)", "KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO"),
+        ("Tier-MKL + OWL-RO (MSE)", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO"),
+        ("Tier-MKL + OWL-Orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO"),
+        ("PRESAGE KRR F40 + 7-blk", "KRR_PRESAGE_Full_40_plus_CKG_selfDO"),
+    ]
+    hct_scr_m = endpoint_audit.get("screens", {}).get("orion_hct116", {}).get("models", {})
+    ts5 = [
+        "% Auto-generated by scripts/compile_confirmatory_results.py (v1.5.0) — DO NOT EDIT BY HAND",
+        "\\begin{table*}[t]",
+        "\\caption{HCT116 ($n{=}8{,}987$) mean-axis projection diagnostics, whole-profile skill, constant off-axis control, and tie-corrected retrieval (exact chance score $0.500$ for no-change). $\\mathrm{mean}(\\hat{a}_i)$ measures average projection along unit centered training mean $\\hat{u}$ (negative indicates shrinkage toward zero); $\\mathrm{corr}(\\hat{a}_i, a_i)$ measures target-dependent agreement along $\\hat{u}$.\\label{tab:supp_hct_diag}}",
+        "\\centering",
+        "\\scriptsize",
+        "\\begin{tabular}{@{}lccccccc@{}}",
+        "\\toprule",
+        "Model & $r_{\\mathrm{sys}}^{\\perp}$ & $r_{\\mathrm{sys}}$ & $r_{\\Delta}$ & Top-20 MSE & Retrieval & $\\mathrm{mean}(\\hat{a}_i)$ & $\\mathrm{corr}(\\hat{a}_i, a_i)$ \\\\",
+        "\\midrule",
+    ]
+    for lbl, mk in hct_diag_models:
+        md = hct_scr_m.get(mk, {}).get("full_all")
+        if not md:
+            continue
+        ts5.append(
+            f"{lbl} & {md['r_sys_orth']:.3f} & {md['r_sys']:.3f} & {md.get('r_delta', 0.0):.3f} & "
+            f"{md['top20_mse']:.4f} & {md.get('retrieval', 0.5):.3f} & "
+            f"{md.get('mean_a_hat', 0.0):+.3f} & {md.get('corr_a_hat_a_obs', 0.0):+.3f} \\\\"
+        )
+    ts5 += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
+    (MACRO_OUT.parent / "gen_tableS5_hct_diag.tex").write_text("\n".join(ts5) + "\n")
+
+    # 9. Supplementary Table S6: HCT116 top-15 and bottom-5 complexes (>= 5 subunits)
+    pc_hct = endpoint_audit.get("per_complex", {}).get("orion_hct116", {})
+    ts6 = [
+        "% Auto-generated by scripts/compile_confirmatory_results.py (v1.5.0) — DO NOT EDIT BY HAND",
+        "\\begin{table*}[t]",
+        "\\caption{Per-complex HCT116 recovery across assemblies with $\\ge 5$ tested subunits: top-15 and bottom-5 complexes ordered by $\\Delta r_{\\mathrm{sys}}^{\\perp}$ (\\texttt{Tier-MKL+CpxIDF} minus \\texttt{Tier-MKL}), alongside tie-corrected retrieval and top-20 DE sign accuracy.\\label{tab:supp_hct_cpx}}",
+        "\\centering",
+        "\\scriptsize",
+        "\\begin{tabular}{@{}llccccc@{}}",
+        "\\toprule",
+        "Complex ID & Recommended Name & $n$ & Tier $r_{\\mathrm{sys}}^{\\perp}$ & +CpxIDF $r_{\\mathrm{sys}}^{\\perp}$ & $\\Delta r_{\\mathrm{sys}}^{\\perp}$ & Retrieval / Sign \\\\",
+        "\\midrule",
+    ]
+    def _tex_esc(s: str) -> str:
+        return s.replace("&", "\\&").replace("_", "\\_").replace("%", "\\%")
+    top_rows = pc_hct.get("top20_by_tierCpxIDF_orth", [])[:15]
+    bot_rows = pc_hct.get("bottom5_by_tierCpxIDF_orth", [])
+    for idx_grp, grp_rows in enumerate((top_rows, bot_rows)):
+        if idx_grp == 1 and grp_rows:
+            ts6.append("\\midrule")
+        for r in grp_rows:
+            cid = _tex_esc(r["complex_id"].replace("CPX:", ""))
+            nm = _tex_esc(r["name"][:46])
+            mt = r.get("models", {}).get("KRR_PRESAGE_F40_TierMKL_selfDO", {})
+            mc = r.get("models", {}).get("KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", {})
+            t_o = mt.get("r_sys_orth", 0.0)
+            c_o = mc.get("r_sys_orth", 0.0)
+            d_o = r.get("delta_tierCpxIDF_vs_tier_orth", 0.0)
+            rb, rc = mt.get("retrieval", 0.5), mc.get("retrieval", 0.5)
+            sb, sc = mt.get("top20_sign_acc", 0.5), mc.get("top20_sign_acc", 0.5)
+            ts6.append(
+                f"{cid} & {nm} & {r['n_subunits_tested']} & {t_o:.3f} & {c_o:.3f} & {d_o:+.3f} & "
+                f"{rb:.2f}$\\to${rc:.2f} / {sb*100:.0f}\\%$\\to${sc*100:.0f}\\% \\\\"
+            )
+    ts6 += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
+    (MACRO_OUT.parent / "gen_tableS6_hct_complexes.tex").write_text("\n".join(ts6) + "\n")
 
     print(
         f"Wrote {CONF_DIR / 'master_confirmatory_stats.json'}, {CONF_DIR / 'MASTER_CONFIRMATORY_REPORT.md'}, "
         f"{MACRO_OUT}, gen_table1_untouched.tex, gen_table1_master.tex, gen_table1_mse.tex, "
-        f"gen_table2_ablations.tex, gen_table2_fullcv.tex, and gen_table3_upstream.tex"
+        f"gen_table2_ablations.tex, gen_table2_supp.tex, gen_table2_fullcv.tex, gen_table3_upstream.tex, "
+        f"gen_tableS5_hct_diag.tex, and gen_tableS6_hct_complexes.tex"
     )
 
 
