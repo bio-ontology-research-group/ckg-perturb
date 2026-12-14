@@ -164,7 +164,8 @@ def _merge_v14_aux_archives(
             if jp.exists():
                 meta[meta_key] = json.loads(jp.read_text())
 
-    # Precedence: ckg_idf_core -> ckg_owl_dmorth -> (pre-June-2022 Replogle override) -> zo1 -> r7_ontarget -> endpoint_audit
+    # Precedence: ckg_idf_core -> ckg_owl_dmorth (2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF on Replogle; pre-2024 on Nadig/Orion)
+    #   -> pre-June-2022 Replogle override (archiving prior 2025/2026 arrays under __go2025) -> zo1 -> r7_ontarget -> endpoint_audit
     _safe_merge(CONF_DIR / f"ckg_idf_core_{ds}_per_pert.npz", meta_key="idf_core", allow_new_models=True)
     _safe_merge(CONF_DIR / f"ckg_owl_dmorth_{ds}_per_pert.npz", meta_key="owl_dmorth", allow_new_models=True)
     if ds.startswith("replogle_"):
@@ -175,7 +176,7 @@ def _merge_v14_aux_archives(
                 meta_key="owl_dmorth_pre2022",
                 allow_new_models=True,
                 overwrite=True,
-                save_prior_suffix="__pre2024",
+                save_prior_suffix="__go2025",
             )
     _safe_merge(CONF_DIR / f"zo1_single_screen_{ds}_per_pert.npz", meta_key="zo1", allow_new_models=True)
     _safe_merge(CONF_DIR / f"r7_ontarget_audit_{ds}_per_pert.npz", meta_key=None, allow_new_models=True, max_rsys_tol=5e-2)
@@ -911,6 +912,21 @@ def main():
     ]
 
     prosp_set = set(PROSPECTIVE_DATASETS)
+    non_go_models = {
+        "train_mean",
+        "train_mean_selfDO",
+        "no_change",
+        "shuffled_ckg",
+        "lpm_selftrained_exact",
+        "genepert_ridge_selfDO",
+        "complex_only_idf_selfDO",
+        "string_v12_expdb_krr_selfDO",
+        "zo1_string_v12_op_selfDO",
+        "KRR_PRESAGE_Knowledge_35_selfDO",
+        "KRR_PRESAGE_Full_40_selfDO",
+        "KRR_PRESAGE_F40_TierMKL_selfDO",
+        "KRR_PRESAGE_F40_TierMKL_DMOrth_selfDO",
+    }
     contrast_cache: Dict[Tuple[str, str, str, str, str], Optional[dict]] = {}
 
     def run_contrast_suite(slice_name: str) -> Dict[str, dict]:
@@ -926,8 +942,20 @@ def main():
                 if ds not in all_loaded:
                     continue
                 b = all_loaded[ds]
+                # Prevent cross-epoch pairing on Replogle: if a legacy 2025-GO/2026-GAF ontology model is paired
+                # with a pre-June-2022 overwritten model, pair both on the identical __go2025 epoch.
+                eff_ma, eff_mb = ma, mb
+                if ds.startswith("replogle_"):
+                    a_has25 = (f"{ma}__go2025" in b["models"]) and (ma not in non_go_models)
+                    b_has25 = (f"{mb}__go2025" in b["models"]) and (mb not in non_go_models)
+                    a_leg25 = (ma in b["models"]) and (not a_has25) and (ma not in non_go_models)
+                    b_leg25 = (mb in b["models"]) and (not b_has25) and (mb not in non_go_models)
+                    if a_has25 and b_leg25:
+                        eff_ma = f"{ma}__go2025"
+                    elif b_has25 and a_leg25:
+                        eff_mb = f"{mb}__go2025"
                 eff_slice = "all" if ds in prosp_set else slice_name
-                ckey_cache = (ds, ma, mb, metric, f"{eff_slice}:{stratum}")
+                ckey_cache = (ds, eff_ma, eff_mb, metric, f"{eff_slice}:{stratum}")
                 if ckey_cache in contrast_cache:
                     cached = contrast_cache[ckey_cache]
                     res = dict(cached) if cached is not None else None
@@ -948,7 +976,7 @@ def main():
                     if mask is not None and int(mask.sum()) < 5:
                         contrast_cache[ckey_cache] = None
                         continue
-                    res = paired_contrast(b, ma, mb, metric=metric, mask=mask)
+                    res = paired_contrast(b, eff_ma, eff_mb, metric=metric, mask=mask)
                     contrast_cache[ckey_cache] = dict(res) if res is not None else None
                 if res is not None:
                     per_ds[ds] = res
@@ -1741,7 +1769,7 @@ def main():
             add_macro("ckgrs", "R5.Active.dmean.min", fmt_signed(min(rand_deltas_act)))
             add_macro("ckgrs", "R5.Active.dmean.max", fmt_signed(max(rand_deltas_act)))
 
-    # R7.8 pre-June-2022 vs pre-2024 Replogle drift macros (standalone vs multi-source)
+    # R7.8 pre-June-2022 vs 2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF Replogle drift macros (standalone vs multi-source)
     pre22_drifts, pre22_sa_drifts, pre22_ms_drifts = [], [], []
     for ds in ("replogle_k562_essential", "replogle_rpe1_essential", "replogle_k562_gwps", "replogle_k562_gwps_cpx_ood"):
         dmap = summary_by_ds.get(ds, {})
@@ -1751,7 +1779,7 @@ def main():
             ("owl_ro_5blk_dmorth_selfDO", "owl_orth", False),
             ("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "tier_owlorth", True),
         ):
-            prior_k = f"{mk_base}__pre2024"
+            prior_k = f"{mk_base}__go2025"
             if mk_base in dmap and prior_k in dmap:
                 v22 = dmap[mk_base]["untouched"].get("r_sys_orth")
                 v24 = dmap[prior_k]["untouched"].get("r_sys_orth")
@@ -1798,13 +1826,13 @@ def main():
         ("Train mean + shift", "train_mean_selfDO", "null"),
         ("Shuffled (no shift)", "shuffled_ckg", "null"),
         ("LPM two-sided", "lpm_selftrained_exact", "single"),
-        ("GO-Plus SVD-128", "go_lsa_svd_krr_selfDO", "single"),
+        ("GO-Plus SVD-128$^{\\dagger}$", "go_lsa_svd_krr_selfDO", "single"),
         ("GenePert ridge", "genepert_ridge_selfDO", "single"),
         ("Untyped GO KRR", "untyped_go_krr_selfDO", "single"),
-        ("Flat concat IDF", "flat_concat_idf_selfDO", "single"),
+        ("Flat concat IDF$^{\\dagger}$", "flat_concat_idf_selfDO", "single"),
         ("Complex Portal IDF", "complex_only_idf_selfDO", "single"),
         ("Cpx $|$ GO 2-blk IDF", "cpx_vs_rest_2block_idf_selfDO", "single"),
-        ("7-blk ontology IDF", "ckg_pert_idf_selfDO", "single"),
+        ("7-blk ontology IDF$^{\\dagger}$", "ckg_pert_idf_selfDO", "single"),
         ("STRING v12 KRR", "string_v12_expdb_krr_selfDO", "single"),
         ("Reimpl. Zo-1 arm", "zo1_string_v12_op_selfDO", "single"),
         ("Flat OWL-RO (MSE)", "flat_owl_ro_concat_mse_selfDO", "single"),
@@ -1823,10 +1851,16 @@ def main():
         ("Tier+DM (no Cpx)", "KRR_PRESAGE_F40_TierMKL_DMOrth_selfDO", "multi"),
         ("Tier+OWL ($p{=}0$)", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_p0_selfDO", "multi"),
         ("Tier+OWL-Orth", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "multi"),
-        ("F40 + 7-blk", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
+        ("F40 + 7-blk$^{\\dagger}$", "KRR_PRESAGE_Full_40_plus_CKG_selfDO", "multi"),
         ("TxPert$^{\\ddagger}$/PertAdapt$^{\\ddagger}$", "__neural_slash__", "ref"),
-        ("Cross-scr / +7-blk", "__cross__", "ref"),
+        ("Cross-scr / +7-blk$^{\\dagger}$", "__cross__", "ref"),
     ]
+    legacy_go2025_keys = {
+        "go_lsa_svd_krr_selfDO",
+        "flat_concat_idf_selfDO",
+        "ckg_pert_idf_selfDO",
+        "KRR_PRESAGE_Full_40_plus_CKG_selfDO",
+    }
 
     def write_master_table(
         sl_key: str,
@@ -1842,12 +1876,13 @@ def main():
         for grp in ("single", "multi"):
             grp_keys = [mk for _, mk, g in rows_spec if g == grp and not mk.startswith("__")]
             for ds in t1_datasets:
+                eff_keys = [mk for mk in grp_keys if not (ds.startswith("replogle_") and mk in legacy_go2025_keys)]
                 if metric_mode in ("orth_only", "orth_and_sys"):
-                    p_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys_orth"], 3) for mk in grp_keys if mk in summary_by_ds.get(ds, {}) and "r_sys_orth" in summary_by_ds[ds][mk].get(sl_key, {})]
-                    s_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys"], 3) for mk in grp_keys if mk in summary_by_ds.get(ds, {}) and "r_sys" in summary_by_ds[ds][mk].get(sl_key, {})]
+                    p_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys_orth"], 3) for mk in eff_keys if mk in summary_by_ds.get(ds, {}) and "r_sys_orth" in summary_by_ds[ds][mk].get(sl_key, {})]
+                    s_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys"], 3) for mk in eff_keys if mk in summary_by_ds.get(ds, {}) and "r_sys" in summary_by_ds[ds][mk].get(sl_key, {})]
                 else:
-                    p_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys"], 3) for mk in grp_keys if mk in summary_by_ds.get(ds, {}) and "r_sys" in summary_by_ds[ds][mk].get(sl_key, {})]
-                    s_vals = [round(summary_by_ds[ds][mk][sl_key]["top20_mse"], 3) for mk in grp_keys if mk in summary_by_ds.get(ds, {}) and "top20_mse" in summary_by_ds[ds][mk].get(sl_key, {})]
+                    p_vals = [round(summary_by_ds[ds][mk][sl_key]["r_sys"], 3) for mk in eff_keys if mk in summary_by_ds.get(ds, {}) and "r_sys" in summary_by_ds[ds][mk].get(sl_key, {})]
+                    s_vals = [round(summary_by_ds[ds][mk][sl_key]["top20_mse"], 3) for mk in eff_keys if mk in summary_by_ds.get(ds, {}) and "top20_mse" in summary_by_ds[ds][mk].get(sl_key, {})]
                 if p_vals:
                     bp = max(p_vals)
                     if sum(1 for v in p_vals if v >= bp - 1e-9) <= 3:
@@ -1911,7 +1946,8 @@ def main():
                             cells.append("--")
                             continue
                         ro_s = f"{ro:.3f}"
-                        if grp in ("single", "multi") and round(ro, 3) >= best_p.get((grp, ds), 999.0) - 1e-9:
+                        can_bold = grp in ("single", "multi") and not (ds.startswith("replogle_") and mkey in legacy_go2025_keys)
+                        if can_bold and round(ro, 3) >= best_p.get((grp, ds), 999.0) - 1e-9:
                             ro_s = f"\\textbf{{{ro_s}}}"
                         cells.append(ro_s)
                     elif metric_mode == "orth_and_sys":
@@ -1922,7 +1958,8 @@ def main():
                             continue
                         ro_s = f"{ro:.3f}"
                         rs_s = f"({rs:.3f})"
-                        if grp in ("single", "multi"):
+                        can_bold = grp in ("single", "multi") and not (ds.startswith("replogle_") and mkey in legacy_go2025_keys)
+                        if can_bold:
                             if round(ro, 3) >= best_p.get((grp, ds), 999.0) - 1e-9:
                                 ro_s = f"\\textbf{{{ro_s}}}"
                             if round(rs, 3) >= best_s.get((grp, ds), 999.0) - 1e-9:
@@ -1936,7 +1973,8 @@ def main():
                             continue
                         rs_s = f"{rs:.3f}"
                         tm_s = f"({tm:.3f})"
-                        if grp in ("single", "multi"):
+                        can_bold = grp in ("single", "multi") and not (ds.startswith("replogle_") and mkey in legacy_go2025_keys)
+                        if can_bold:
                             if round(rs, 3) >= best_p.get((grp, ds), 999.0) - 1e-9:
                                 rs_s = f"\\textbf{{{rs_s}}}"
                             if round(tm, 3) <= best_s.get((grp, ds), -999.0) + 1e-9:
@@ -1963,7 +2001,7 @@ def main():
     write_master_table(
         "all",
         "gen_table1_master.tex",
-        "Full cross-validation Perturb-seq benchmark ($r_{\\mathrm{sys}}^{\\perp}$ and standard $r_{\\mathrm{sys}}$) across all folds/seeds plus HEK293T and HCT116 (pre-June-2022 GO-Plus/GAF on Replogle, pre-2024 on Nadig/Orion), including all supplementary baselines, Train mean + shift, STRING v12 KRR, isolation controls, and local 3-seed pseudobulk neural plug-ins ($^{\\ddagger}$).",
+        "Full cross-validation Perturb-seq benchmark ($r_{\\mathrm{sys}}^{\\perp}$ and standard $r_{\\mathrm{sys}}$) across all folds/seeds plus HEK293T and HCT116 (pre-June-2022 GO-Plus/GAF on Replogle, pre-2024 on Nadig/Orion), including Train mean + shift, STRING v12 KRR, isolation controls, and local 3-seed pseudobulk neural plug-ins ($^{\\ddagger}$). $^{\\dagger}$Legacy 2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF rows on Replogle (pre-2024 on Nadig/Orion); excluded from pre-June-2022 Replogle column-best bolding.",
         "tab:master_full",
         t1_rows_full,
         metric_mode="orth_and_sys",
@@ -1972,7 +2010,7 @@ def main():
     write_master_table(
         "untouched",
         "gen_table1_mse.tex",
-        "Standard $r_{\\mathrm{sys}}$ and whole-profile top-20 control-delta MSE (parentheses) on the Table~1 splits across all 33 predictor rows ($^{\\ddagger}$local 3-seed pseudobulk neural plug-ins).",
+        "Standard $r_{\\mathrm{sys}}$ and whole-profile top-20 control-delta MSE (parentheses) on the Table~1 splits across all 33 predictor rows ($^{\\ddagger}$local 3-seed pseudobulk neural plug-ins; $^{\\dagger}$legacy 2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF rows on Replogle, excluded from pre-June-2022 Replogle bolding).",
         "tab:master_mse",
         t1_rows_full,
         metric_mode="sys_and_mse",
@@ -2018,7 +2056,7 @@ def main():
     ]
     t2_rows_supp = [
         ("2-blk IDF vs Untyped GO", "O_2blkIDF_vs_UntypedGO"),
-        ("2-blk IDF vs Flat IDF", "O_2blkIDF_vs_FlatIDF"),
+        ("2-blk IDF vs Flat IDF$^{\\dagger}$", "O_2blkIDF_vs_FlatIDF"),
         ("OWL-RO vs Flat (MSE)", "O_OWL5MSE_vs_FlatOWLMSE"),
         ("OWL-RO vs Rand 5-blk (MSE)", "O_OWL5MSE_vs_Rand5MSE"),
         ("OWL-RO vs Eq-norm (MSE)", "O_OWL5MSE_vs_EqNormMSE"),
@@ -2071,7 +2109,7 @@ def main():
             "untouched",
             contrasts_unt,
             "gen_table2_supp.tex",
-            "Extended exploratory ablations across all eight screens including GWPS OOD, HEK293T, complex-mate stratification, STRING v12 KRR, reimplemented Zo-1, retrieval/MSE trade-offs, and three-seed local pseudobulk neural plug-ins ($^{\\ddagger}$, per-seed $\\Delta r_{\\mathrm{sys}}$ $s_0/s_1/s_2$). Format as in Table~2.",
+            "Extended exploratory ablations across all eight screens including GWPS OOD, HEK293T, complex-mate stratification, STRING v12 KRR, reimplemented Zo-1, retrieval/MSE trade-offs, and three-seed local pseudobulk neural plug-ins ($^{\\ddagger}$, per-seed $\\Delta r_{\\mathrm{sys}}$ $s_0/s_1/s_2$; $^{\\dagger}$same-epoch 2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF on Replogle). Format as in Table~2.",
             "tab:supp_ablations",
             t2_rows_supp,
             t2_datasets_all,
@@ -2081,7 +2119,7 @@ def main():
             "all",
             contrasts_all,
             "gen_table2_fullcv.tex",
-            "Full cross-validation paired $\\Delta r_{\\mathrm{sys}}^{\\perp}$ contrasts (plus retrieval/MSE rows) with asymmetric 95\\% cluster-bootstrap intervals across all eight screens. Format as in Table~2.",
+            "Full cross-validation paired $\\Delta r_{\\mathrm{sys}}^{\\perp}$ contrasts (plus retrieval/MSE rows) with asymmetric 95\\% cluster-bootstrap intervals across all eight screens ($^{\\dagger}$same-epoch 2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF on Replogle; $^{\\ddagger}$three-seed local neural plug-ins). Format as in Table~2.",
             "tab:contrasts_fullcv",
             t2_rows_supp,
             t2_datasets_all,
@@ -2092,39 +2130,56 @@ def main():
             ("HEK*" if d == "orion_hek293t" else ("HCT*" if d == "orion_hct116" else ("OOD" if d == "replogle_k562_gwps_cpx_ood" else DS_SHORT[d])))
             for d in dlist
         ]
-        t2_env = "sidewaystable*" if out_tex in ("gen_table2_supp.tex", "gen_table2_fullcv.tex") else "table*"
+        is_supp_sw = out_tex in ("gen_table2_supp.tex", "gen_table2_fullcv.tex")
+        t2_env = "sidewaystable*" if is_supp_sw else "table*"
+        # Split wide 32-row rotated supplementary tables into two non-clipping pages (Standalone vs Multi-source+Neural)
+        if is_supp_sw:
+            split_idx = next((i + 1 for i, (_rl, ck) in enumerate(rspec) if ck == "O_OWLOrth_vs_STRv12KRR"), len(rspec) // 2)
+            chunks = [
+                (rspec[:split_idx], f"{cap} (Part~1: standalone ontology controls and STRING v12 KRR.)", lbl, False),
+                (rspec[split_idx:], f"{cap} (Part~2, continued: reimplemented Zo-1, F40 complex-mate stratification, multi-source Tier-MKL, and local neural plug-ins.)", None, True),
+            ]
+        else:
+            chunks = [(rspec, cap, lbl, False)]
+
         t2_lines = [
-            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.6.0) — DO NOT EDIT BY HAND",
-            f"\\begin{{{t2_env}}}[t]",
-            f"\\caption{{{cap}\\label{{{lbl}}}}}",
-            "\\centering",
+            "% Auto-generated by scripts/compile_confirmatory_results.py (v1.6.1) — DO NOT EDIT BY HAND",
         ]
-        if font_cmd:
-            t2_lines.append(font_cmd)
-        t2_lines += [
-            "\\begin{tabular}{@{}l" + "c" * len(dlist) + "@{}}",
-            "\\toprule",
-            "Contrast ($\\Delta r_{\\mathrm{sys}}^{\\perp}$ unless noted) & " + " & ".join(hdr_cols) + " \\\\",
-            "\\midrule",
-        ]
-        for ridx, (rlbl, ckey) in enumerate(rspec):
-            per_ds = csrc.get(ckey, {}).get("per_dataset", {})
-            per_ds_all = contrasts_all.get(ckey, {}).get("per_dataset", {})
-            cells = []
-            for ds in dlist:
-                r = per_ds_all.get(ds) if (sl_name == "untouched" and ds == "replogle_k562_gwps_cpx_ood") else per_ds.get(ds)
-                if r is None:
-                    cells.append("--")
-                elif ckey in neural_ckeys and r.get("seed_deltas"):
-                    cells.append("/".join(short_seed(x) for x in r["seed_deltas"]))
-                else:
-                    st = "" if ds in ("orion_hek293t", "orion_hct116") else sig_stars(r["p_holm"])
-                    ci_txt = f"[{short_num(r['ci_lo'])},{short_num(r['ci_hi'])}]"
-                    cells.append(f"\\ccell{{{short_num(r['delta'])}{st}}}{{{ci_txt}}}")
-            t2_lines.append(f"{rlbl} & " + " & ".join(cells) + " \\\\")
-            if ckey in t2_breaks and ridx < len(rspec) - 1:
-                t2_lines.append("\\midrule")
-        t2_lines += ["\\bottomrule", "\\end{tabular}", f"\\end{{{t2_env}}}"]
+        for chunk_rows, chunk_cap, chunk_lbl, is_cont in chunks:
+            t2_lines.append(f"\\begin{{{t2_env}}}[t]")
+            if is_cont:
+                t2_lines.append("\\addtocounter{table}{-1}")
+            lbl_tex = f"\\label{{{chunk_lbl}}}" if chunk_lbl else ""
+            t2_lines += [
+                f"\\caption{{{chunk_cap}{lbl_tex}}}",
+                "\\centering",
+            ]
+            if font_cmd:
+                t2_lines.append(font_cmd)
+            t2_lines += [
+                "\\begin{tabular}{@{}l" + "c" * len(dlist) + "@{}}",
+                "\\toprule",
+                "Contrast ($\\Delta r_{\\mathrm{sys}}^{\\perp}$ unless noted) & " + " & ".join(hdr_cols) + " \\\\",
+                "\\midrule",
+            ]
+            for ridx, (rlbl, ckey) in enumerate(chunk_rows):
+                per_ds = csrc.get(ckey, {}).get("per_dataset", {})
+                per_ds_all = contrasts_all.get(ckey, {}).get("per_dataset", {})
+                cells = []
+                for ds in dlist:
+                    r = per_ds_all.get(ds) if (sl_name == "untouched" and ds == "replogle_k562_gwps_cpx_ood") else per_ds.get(ds)
+                    if r is None:
+                        cells.append("--")
+                    elif ckey in neural_ckeys and r.get("seed_deltas"):
+                        cells.append("/".join(short_seed(x) for x in r["seed_deltas"]))
+                    else:
+                        st = "" if ds in ("orion_hek293t", "orion_hct116") else sig_stars(r["p_holm"])
+                        ci_txt = f"[{short_num(r['ci_lo'])},{short_num(r['ci_hi'])}]"
+                        cells.append(f"\\ccell{{{short_num(r['delta'])}{st}}}{{{ci_txt}}}")
+                t2_lines.append(f"{rlbl} & " + " & ".join(cells) + " \\\\")
+                if ckey in t2_breaks and ridx < len(chunk_rows) - 1:
+                    t2_lines.append("\\midrule")
+            t2_lines += ["\\bottomrule", "\\end{tabular}", f"\\end{{{t2_env}}}"]
         (MACRO_OUT.parent / out_tex).write_text("\n".join(t2_lines) + "\n")
 
     # 7. Auto-generate Table 3: 85% train-only Upstream Neural Parity (100% template body size, ZERO \scriptsize)
