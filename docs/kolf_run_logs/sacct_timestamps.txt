@@ -1,0 +1,24 @@
+# Orix Slurm accounting (sacct) and KOLF_Strong_Perturbations.h5ad download mtime
+# Collected verbatim from Orix on 2026-12-15 (UTC).
+# Compare with git commit timestamps (converted from +03:00 to UTC):
+#   70414fe (tag v1.7.0-pre-kolf, frozen contract): 2026-12-15 06:31:16 UTC
+#   KOLF_Strong_Perturbations.h5ad download finish: 2026-12-15 06:37:51 UTC
+#   464741  (kolf_prep, failed on CSC layout):      2026-12-15 06:38:25 - 06:39:46 UTC
+#   3f60f6a (execution-only CSC streaming commit):  2026-12-15 06:42:39 UTC
+#   464753  (kolf_prep, succeeded):                 2026-12-15 06:42:50 - 06:44:34 UTC
+#   464754_0..4 (kolf_f 5-fold CV):                 2026-12-15 06:44:39 - 07:01:08 UTC
+#   464755  (kolf_merge):                           2026-12-15 07:01:10 - 07:01:28 UTC
+
+JobID|JobName|State|Submit|Start|End|Elapsed
+464741|kolf_prep|FAILED|2026-12-15T06:38:25|2026-12-15T06:38:25|2026-12-15T06:39:46|00:01:21
+464753|kolf_prep|COMPLETED|2026-12-15T06:42:50|2026-12-15T06:42:52|2026-12-15T06:44:34|00:01:42
+464754_0|kolf_f|COMPLETED|2026-12-15T06:42:50|2026-12-15T06:44:39|2026-12-15T06:53:03|00:08:24
+464754_1|kolf_f|COMPLETED|2026-12-15T06:42:50|2026-12-15T06:44:39|2026-12-15T06:54:15|00:09:36
+464754_2|kolf_f|COMPLETED|2026-12-15T06:42:50|2026-12-15T06:44:39|2026-12-15T06:54:15|00:09:36
+464754_3|kolf_f|COMPLETED|2026-12-15T06:42:50|2026-12-15T06:44:39|2026-12-15T06:52:54|00:08:15
+464754_4|kolf_f|COMPLETED|2026-12-15T06:42:50|2026-12-15T06:52:56|2026-12-15T07:01:08|00:08:12
+464755|kolf_merge|COMPLETED|2026-12-15T06:42:50|2026-12-15T07:01:10|2026-12-15T07:01:28|00:00:18
+
+File: KOLF_Strong_Perturbations.h5ad
+Size: 46718752086
+Modify: 2026-12-15 06:37:51.000000000 +0000

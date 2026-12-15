@@ -1,4 +1,4 @@
-# Quick Reproduction Cheat-Sheet (v1.7.0)
+# Quick Reproduction Cheat-Sheet (v1.8.0)
 
 For complete data download links, environment variable configuration (`CKG_DATA_ROOT`, `CKG_EXTERNAL_DIR`, `CKG_RESULTS_DIR`, `CKG_PAPER_DIR`), and directory layout, see [docs/data_and_reproduction.md](docs/data_and_reproduction.md).
 
@@ -16,26 +16,26 @@ sha256sum -c PROSPECTIVE_KOLF_CONTRACT.sha256
 ## 2. Fast Clean-Clone Table, Figure & Prediction Audits (Release Archive)
 
 ```bash
-# 1. Per-perturbation metric archives across all 9 screens (including pre-registered KOLF2.1J) + comprehensive PIE & PRESAGE + STRING v12 / Zo-1 + R7 audits
-curl -L -o per_pert_metrics_v1.7.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/per_pert_metrics_v1.7.0.tar.gz
-tar -xzf per_pert_metrics_v1.7.0.tar.gz -C results/confirmatory/
+# 1. Per-perturbation metric archives across all 9 screens (including frozen KOLF2.1J) + comprehensive PIE & PRESAGE + STRING v12 / Zo-1 + R7 audits
+curl -L -o per_pert_metrics_v1.8.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/per_pert_metrics_v1.8.0.tar.gz
+tar -xzf per_pert_metrics_v1.8.0.tar.gz -C results/confirmatory/
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 
-# 2. Pre-registered KOLF2.1J hiPSC full float16 predictions (50 MB; CC BY 4.0)
+# 2. Frozen KOLF2.1J strong-perturbation hiPSC full float16 predictions (50 MB; CC BY 4.0)
 curl -L -o results/confirmatory/kolf_prospective_hipsc_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/kolf_prospective_hipsc_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/kolf_prospective_hipsc_predictions.npz
 
 # 3. Standalone clean-clone HCT116 endpoint, parallel-axis, and per-complex audit (515 MB; ~4 min, no extra per-pert archive required)
 curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/orion_prospective_hct116_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/orion_prospective_hct116_predictions.npz
 uv run python scripts/run_endpoint_audit.py --hct116-only
 
 # 4. Full float16 OWL-RO & DM-OrthMKL predictions across all 8 exploratory screens with target & readout gene IDs
-curl -L -o owl_dmorth_predictions_v1.7.0.tar \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/owl_dmorth_predictions_v1.7.0.tar
-tar -xf owl_dmorth_predictions_v1.7.0.tar -C results/confirmatory/
+curl -L -o owl_dmorth_predictions_v1.8.0.tar \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/owl_dmorth_predictions_v1.8.0.tar
+tar -xf owl_dmorth_predictions_v1.8.0.tar -C results/confirmatory/
 ```
 
 ## 3. Ontology & Biological Sanity Checks

@@ -215,8 +215,8 @@ def make_fig1_method():
         "+ median on-target shift\n\n"
         "• Parallel lock $<10^{-12}$ pre-shift\n"
         "• Zero orth. output if $K_{\\mathrm{te,tr}}^{\\perp}=0$\n"
-        "• Gains in multi-source Tier-MKL;\n"
-        "  MSE safer standalone on Orion",
+        "• $r_{\\mathrm{sys}}^{\\perp}$ gains in Tier-MKL only;\n"
+        "  MSE safer standalone & on MSE/retr",
         fc="#E6F2FA", ec=C_BLUE, lw=1.1, fs=6.55, ha="left",
     )
 
@@ -248,8 +248,8 @@ def make_fig2_ablations_biology(master: dict):
     abl_specs = [
         ("O_OWL5MSE_vs_Rand5MSE", "OWL-RO vs Rand 5-blk", C_SKY),
         ("O_OWLOrth_vs_OWL5MSE", "OWL-Orth vs OWL-RO", C_BLUE),
-        ("O_TierMKL_OWLOrth_vs_TierMKL", "Tier+OWL-Orth vs Tier", C_TEAL),
-        ("O_TierMKL_OWLOrth_vs_STRv12KRR", "Tier+OWL-Orth vs STRING", C_ORANGE),
+        ("O_TierMKL_OWLOrth_vs_TierMKL", "Tier+Cpx2-Orth vs Tier", C_TEAL),
+        ("O_TierMKL_OWLOrth_vs_STRv12KRR", "Tier+Cpx2-Orth vs STRING", C_ORANGE),
     ]
     x = np.arange(len(ds_keys))
     w = 0.19

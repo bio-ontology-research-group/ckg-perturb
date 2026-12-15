@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -160,8 +161,9 @@ def _fit_single_screen_kernels(
     ckg: OntologyCKG,
     adj_str: Optional[Dict[str, Dict[str, float]]],
     inner_seed: int = 20261212,
+    apply_shift: bool = True,
 ) -> Dict[str, np.ndarray]:
-    """Fit our single-screen ontology, STRING v12, and multi-source Tier-MKL kernels."""
+    """Fit our ontology, STRING v12, and multi-source Tier-MKL kernels."""
     all_g = tr_genes + te_genes
     n_tr = len(tr_genes)
     irng = np.random.default_rng(inner_seed)
@@ -171,6 +173,8 @@ def _fit_single_screen_kernels(
     tr_mean = D_tr_top.mean(axis=0)
 
     def with_do(p: np.ndarray) -> np.ndarray:
+        if not apply_shift:
+            return p.copy()
         return apply_self_knockdown_intervention(p, te_genes, readout_top, tr_genes, D_tr_top)
 
     preds: Dict[str, np.ndarray] = {}
@@ -330,19 +334,18 @@ def _score_suite(
 
 
 def main() -> None:
+    pie_work = Path(os.environ.get("PIE_WORK_DIR", str(PATHS.external_dir / "pie_work")))
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--prep-dir",
         type=Path,
-        default=Path(
-            "/mnt/data/u/hohndor/ckg_perturb/pie_work/data/hf/datasets/arcinstitute/"
-            "PIE_replogle_nadig_essential/d4b7b6bbe7ea4fb0ad38cbdec9c4fe7dd223437f/preprocessed"
-        ),
+        default=pie_work
+        / "data/hf/datasets/arcinstitute/PIE_replogle_nadig_essential/d4b7b6bbe7ea4fb0ad38cbdec9c4fe7dd223437f/preprocessed",
     )
-    ap.add_argument("--splits-root", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/splits"))
-    ap.add_argument("--runs-root", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/runs_matched"))
-    ap.add_argument("--official-root", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/official_ckpts"))
-    ap.add_argument("--ckpt-steps-json", type=Path, default=Path("/mnt/data/u/hohndor/ckg_perturb/pie_work/pie_ckpt_steps.json"))
+    ap.add_argument("--splits-root", type=Path, default=pie_work / "splits")
+    ap.add_argument("--runs-root", type=Path, default=pie_work / "runs_matched")
+    ap.add_argument("--official-root", type=Path, default=pie_work / "official_ckpts")
+    ap.add_argument("--ckpt-steps-json", type=Path, default=pie_work / "pie_ckpt_steps.json")
     ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
     args = ap.parse_args()
 
@@ -470,6 +473,7 @@ def main() -> None:
         # 2. Official released PIE_replogle_wdataset (unseen_ctx_pert)
         # ------------------------------------------------------------------
         wds_split = args.official_root / "PIE_splits" / "replogle_wdataset" / "unseen_ctx_pert" / ctx / "test.json"
+        wds_tr_split = args.official_root / "PIE_splits" / "replogle_wdataset" / "unseen_ctx_pert" / ctx / "train.json"
         wds_pq = args.official_root / "PIE_replogle_wdataset" / ctx / "eval" / "unseen_ctx_pert" / "predictions_best_auprc.parquet"
         wds_csv = args.official_root / "PIE_replogle_wdataset" / ctx / "eval" / "unseen_ctx_pert" / "metrics_best_auprc.csv"
         if wds_split.exists() and wds_pq.exists():
@@ -484,19 +488,70 @@ def main() -> None:
             preds_w["PIE_official_wdataset_selfDO"] = apply_self_knockdown_intervention(
                 p_w_raw, te_w, readout_top, tr_w, D_tr_w
             )
+
+            # Like-for-like cross-screen kernels trained STRICTLY on the other 3 cell lines' train.json
+            # (zero target-cell-line perturbations and zero test-gene exposure in any cell line)
+            n_xctx_tr = 0
+            if wds_tr_split.exists():
+                wds_tr_dict = json.loads(wds_tr_split.read_text())
+                other_row_maps: Dict[str, Dict[str, int]] = {}
+                for octx in CONTEXTS:
+                    if octx == ctx:
+                        continue
+                    ocid = int(meta["context_to_id"][octx])
+                    other_row_maps[octx] = {id2p[int(pert_ids[r])]: r for r in np.where(ctx_ids == ocid)[0]}
+                gene_vecs: Dict[str, List[np.ndarray]] = {}
+                for okey, oglist in wds_tr_dict.items():
+                    octx = okey.split(".")[-1]
+                    if octx == ctx or octx not in other_row_maps:
+                        continue
+                    omap = other_row_maps[octx]
+                    for g in oglist:
+                        if g in omap:
+                            v = np.nan_to_num(
+                                np.asarray(delta_p[omap[g]], dtype=np.float32)[top_idx], nan=0.0
+                            ).astype(np.float64)
+                            gene_vecs.setdefault(g, []).append(v)
+                xctx_tr_genes = sorted(gene_vecs.keys())
+                assert not (set(xctx_tr_genes) & set(te_w)), "Leakage between wdataset train and test!"
+                n_xctx_tr = len(xctx_tr_genes)
+                D_xctx_tr = np.vstack([np.mean(gene_vecs[g], axis=0) for g in xctx_tr_genes])
+                preds_xctx_raw = _fit_single_screen_kernels(
+                    xctx_tr_genes, te_w, readout_top, D_xctx_tr, ckg, adj_str, apply_shift=False
+                )
+                for src_k, dst_k in (
+                    ("train_mean", "xctx_train_mean_raw"),
+                    ("string_v12_expdb_krr_selfDO", "xctx_string_v12_krr_raw"),
+                    ("owl_ro_5blk_mse_selfDO", "xctx_owl_ro_mse_raw"),
+                    ("KRR_PRESAGE_F40_TierMKL_plus_CpxIDF_selfDO", "xctx_tier_cpxidf_raw"),
+                    ("KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "xctx_tier_cpxowl_dmorth_raw"),
+                ):
+                    if src_k in preds_xctx_raw:
+                        preds_w[dst_k] = preds_xctx_raw[src_k]
+                        preds_w[dst_k.replace("_raw", "_xshift")] = apply_self_knockdown_intervention(
+                            preds_xctx_raw[src_k], te_w, readout_top, xctx_tr_genes, D_xctx_tr
+                        )
+
             w_contrasts = [
                 ("TierOWLOrth_vs_PIE_wds_raw", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "PIE_official_wdataset_raw", "r_sys_orth"),
                 ("TierOWLOrth_vs_PIE_wds_selfDO", "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO", "PIE_official_wdataset_selfDO", "r_sys_orth"),
                 ("OWLRO_vs_PIE_wds_raw", "owl_ro_5blk_mse_selfDO", "PIE_official_wdataset_raw", "r_sys_orth"),
                 ("OWLRO_vs_PIE_wds_selfDO", "owl_ro_5blk_mse_selfDO", "PIE_official_wdataset_selfDO", "r_sys_orth"),
                 ("STRING_vs_PIE_wds_raw", "string_v12_expdb_krr_selfDO", "PIE_official_wdataset_raw", "r_sys_orth"),
+                ("xctx_TierOWLOrth_raw_vs_PIE_wds_raw", "xctx_tier_cpxowl_dmorth_raw", "PIE_official_wdataset_raw", "r_sys_orth"),
+                ("xctx_TierCpxIDF_raw_vs_PIE_wds_raw", "xctx_tier_cpxidf_raw", "PIE_official_wdataset_raw", "r_sys_orth"),
+                ("xctx_OWLRO_raw_vs_PIE_wds_raw", "xctx_owl_ro_mse_raw", "PIE_official_wdataset_raw", "r_sys_orth"),
+                ("xctx_STRING_raw_vs_PIE_wds_raw", "xctx_string_v12_krr_raw", "PIE_official_wdataset_raw", "r_sys_orth"),
+                ("xctx_TierOWLOrth_xshift_vs_PIE_wds_raw", "xctx_tier_cpxowl_dmorth_xshift", "PIE_official_wdataset_raw", "r_sys_orth"),
             ]
             w_res, w_m, w_cids = _score_suite(preds_w, D_te_w, tr_mean_w, te_w, readout_top, ckg, tr_w, w_contrasts, seed_base=20262000)
+            w_res["n_xctx_train_genes"] = n_xctx_tr
             w_res["native_pie_metrics"] = _read_pie_csv_metrics(wds_csv, ctx)
             w_res["protocol_note"] = (
                 "Official ArcInstitute/PIE_replogle_wdataset checkpoint trained on the OTHER 3 cell lines "
-                "(zero target-cell-line labels, zero test-gene overlap); kernels trained on disjoint remaining "
-                "single-screen perturbations of the target cell line."
+                "(zero target-cell-line labels, zero test-gene overlap); compared BOTH against strictly like-for-like "
+                "zero-target-line cross-screen kernels (xctx_*, fitted solely on the same other-3-lines train.json) "
+                "and against in-context single-screen kernels trained on disjoint remaining target-line perturbations."
             )
             official_wdataset[ctx] = w_res
             npz_out[f"wds_{ctx}__genes"] = np.array(te_w, dtype=object)

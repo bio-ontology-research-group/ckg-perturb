@@ -1,10 +1,10 @@
-# CKG-Pert (`v1.7.0`)
+# CKG-Pert (`v1.8.0`)
 
 [![CI](https://github.com/bio-ontology-research-group/ckg-perturb/actions/workflows/ci.yml/badge.svg)](https://github.com/bio-ontology-research-group/ckg-perturb/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-**Ontology-partitioned kernels (`OWL-RO`) and parallel-locked direction-magnitude orthogonalized multiple kernel learning (`DM-OrthMKL`) for genetic perturbation prediction, audited with partial residual correlation ($r_{\mathrm{sys}}^{\perp}$), on-target shift floors, date-restricted GO-Plus/GAF snapshots, 20-seed randomized partition controls, a pre-registered KOLF2.1J hiPSC confirmatory holdout (`v1.7.0-pre-kolf`), and 3-seed / 4,000-step plus official released `ArcInstitute/PIE` and `Genentech/PRESAGE` validations.**
+**Complex-aware multi-source kernels (`Tier+CpxIDF`, `Tier+Cpx2-Orth`), five-block ontology controls (`OWL-RO`), and mean-orthogonalized evaluation ($r_{\mathrm{sys}}^{\perp}$) for genetic perturbation prediction, audited with on-target shift floors, date-restricted GO-Plus/GAF snapshots for ontology blocks, 20-seed randomized partition controls, a frozen KOLF2.1J strong-perturbation hiPSC holdout (`v1.7.0-pre-kolf`, `1,642` of `11,739` atlas genes), and 3-seed / 4,000-step plus official released `ArcInstitute/PIE` (including zero-target-line cross-screen kernel comparators) and `Genentech/PRESAGE` validations.**
 
 ---
 
@@ -21,36 +21,36 @@ This repository provides:
 
 ---
 
-## Benchmark Summary (`v1.7.0`)
+## Benchmark Summary (`v1.8.0`)
 
-Entries show mean-orthogonalized $r_{\mathrm{sys}}^{\perp}$ ($\uparrow$) on exploratory non-dev splits (fold 0 Nadig/GWPS, seed 1 K562/RPE1; $n=2{,}272$; pre-June-2022 GO-Plus/GAF on Replogle, pre-2024 on Nadig), two X-Atlas/Orion holdouts (`HEK*` $n=4{,}297$, pre-registered on $r_{\mathrm{sys}}$ at `v1.2.0-pre-orion`; `HCT*` $n=8{,}987$, pre-registered on $r_{\mathrm{sys}}$ at `v1.3.0-pre-hct116`; exploratory on $r_{\mathrm{sys}}^{\perp}$), and the pre-registered confirmatory KOLF2.1J human hiPSC holdout (`KOLF^R` $n=1{,}642$, frozen at `v1.7.0-pre-kolf` before download, pre-2024 GO-Plus/GAF). Rows below No-change use `+shift` and IDF weighting; bold marks column best per tier.
+Entries show mean-orthogonalized $r_{\mathrm{sys}}^{\perp}$ ($\uparrow$) on exploratory non-dev splits (fold 0 Nadig/GWPS, seed 1 K562/RPE1; $n=2{,}272$), two X-Atlas/Orion holdouts (`HEK*` $n=4{,}297$, frozen on $r_{\mathrm{sys}}$ at `v1.2.0-pre-orion`; `HCT*` $n=8{,}987$, frozen on $r_{\mathrm{sys}}$ at `v1.3.0-pre-hct116`; exploratory on $r_{\mathrm{sys}}^{\perp}$), and the frozen KOLF2.1J strong-perturbation hiPSC subset (`KOLF^R` $n=1{,}642$ of `11,739` atlas genes, tagged `v1.7.0-pre-kolf` prior to download on the day of the run). Pre-June-2022 (Replogle) and pre-2024 (Nadig/Orion/KOLF) GO-Plus/GAF apply to `OWL-RO` and Complex/GO blocks; PRESAGE tiers use pinned 2023--2025 releases including MSigDB GO v2023.2. `Tier+Cpx2` adds blocks 1--2 (Complex Portal and GO complex) to `F40 Tier-MKL`. Rows below No-change use `+shift` and IDF weighting; bold marks column best per tier (ties bolded).
 
 | Model | K562 (272) | RPE1 (384) | HepG2 (432) | Jurkat (454) | GWPS (730) | HEK* (4,297) | HCT* (8,987) | KOLF$^R$ (1,642) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Train mean | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | No-change ($p=0$) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | Train mean + shift | 0.052 | 0.032 | 0.045 | 0.074 | 0.057 | 0.005 | 0.022 | 0.040 |
-| Untyped GO KRR | 0.457 | 0.302 | 0.260 | 0.292 | 0.203 | 0.009 | 0.048 | 0.136 |
-| Cpx \| GO 2-blk | 0.505 | 0.342 | 0.286 | 0.322 | 0.227 | 0.009 | 0.053 | 0.153 |
+| Untyped GO KRR | 0.457 | 0.302 | 0.260 | 0.292 | 0.203 | **0.009** | 0.048 | 0.136 |
+| Cpx \| GO 2-blk | 0.505 | 0.342 | 0.286 | 0.322 | 0.227 | **0.009** | 0.053 | 0.153 |
 | STRING v12 KRR | **0.532** | **0.354** | **0.307** | **0.333** | **0.237** | 0.006 | 0.058 | 0.148 |
 | Reimpl. Zo-1 arm | 0.512 | 0.326 | 0.292 | 0.325 | 0.225 | 0.008 | **0.060** | 0.146 |
-| Rand 5-blk (MSE) | 0.492 | 0.327 | 0.276 | 0.312 | 0.217 | 0.009 | 0.050 | 0.143 |
-| OWL-RO (MSE) | 0.521 | 0.340 | 0.290 | 0.330 | 0.220 | 0.009 | 0.057 | **0.154** |
+| Rand 5-blk (MSE) | 0.492 | 0.327 | 0.276 | 0.312 | 0.217 | **0.009** | 0.050 | 0.143 |
+| OWL-RO (MSE) | 0.521 | 0.340 | 0.290 | 0.330 | 0.220 | **0.009** | 0.057 | **0.154** |
 | OWL-Orth | 0.526 | 0.335 | 0.290 | 0.332 | 0.225 | 0.006 | 0.050 | 0.143 |
 | PRESAGE K35 | 0.468 | 0.308 | 0.260 | 0.296 | 0.209 | 0.008 | 0.053 | 0.144 |
 | PRESAGE F40 | 0.502 | 0.328 | 0.288 | 0.317 | 0.230 | 0.008 | 0.055 | 0.151 |
 | F40 Tier-MKL | 0.528 | 0.367 | 0.306 | 0.331 | 0.244 | 0.008 | 0.055 | 0.153 |
 | Tier+CpxIDF | 0.547 | 0.386 | 0.322 | 0.352 | 0.255 | **0.009** | 0.057 | 0.159 |
-| Tier+OWL-RO | 0.556 | 0.383 | 0.323 | 0.352 | 0.257 | **0.009** | 0.058 | 0.159 |
-| **Tier+OWL-Orth** | **0.569** | **0.392** | **0.326** | **0.357** | **0.262** | 0.007 | **0.061** | **0.165** |
+| Tier+Cpx2 | 0.556 | 0.383 | 0.323 | 0.352 | 0.257 | **0.009** | 0.058 | 0.159 |
+| **Tier+Cpx2-Orth** | **0.569** | **0.392** | **0.326** | **0.357** | **0.262** | 0.007 | **0.061** | **0.165** |
 
 **Key empirical findings:**
-- **Pre-registered KOLF2.1J hiPSC confirmatory holdout (`v1.7.0-pre-kolf`, $n=1{,}642$, `1,303` clusters):** All **5/5** pre-registered primary contrasts on $r_{\mathrm{sys}}^{\perp}$ passed at $p_{\mathrm{Holm}} = 0.0005$ and held under off-target masking: `K1` `OWL-RO` vs `Rand 5-blk` (`+0.011`, `20/20` seeds on $r_{\mathrm{sys}}^{\perp}$ and MSE, `6/20` on retrieval), `K2` `OWL-RO` vs `Eq-norm` (`+0.006`), `K3` `Tier+OWL-Orth` vs `Tier-MKL` (`+0.012`), `K4` `Tier+OWL-Orth` vs `Tier+OWL-RO` MSE (`+0.005`), and `K5` `Tier+OWL-Orth` vs `STRING v12 KRR` (`+0.016`). Secondary contrasts independently confirmed the minimal ELK margin over asserted `go-basic` (`KS2` `+0.001`, $p_{\mathrm{Holm}}=0.057$), negative standalone `DM-OrthMKL` (`KS3` `-0.011`, $p_{\mathrm{Holm}}=0.0006$), standalone STRING v12 parity (`KS4` `+0.006`, $p=0.177$), and `48/60` (`80.0%`) improved complexes.
-- **Date-restricted GO rollback & asserted hierarchy ablation:** Rolling Replogle GO-Plus/GAF back from 2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF to May 2022 (`go-plus-2022-05-16.json`, GAF $\le$ `20220531`) lowered standalone ontology scores by `0.012`--`0.028`, whereas multi-source `Tier+OWL-Orth` changed by at most `0.002`. Asserted-only `go-basic` without ELK logical definitions accounted for virtually all standalone five-block accuracy across active screens, HCT116, and KOLF2.1J.
-- **Comprehensive `ArcInstitute/PIE` & `Genentech/PRESAGE` validations:** Across 3 seeds (`42–44`, 2,000 steps, +shift), single-screen retrained PIE had low variance (`SD <= 0.020`) and peaked on validation AUPRC at steps `1,250–2,000` even under a 4,000-step budget; `Tier+OWL-Orth` beat the 3-seed PIE ensemble by `+0.114` to `+0.157` (`4/4` $p<10^{-4}$), 4k `best_auprc` by `+0.126` to `+0.222`, 4k `last` by `+0.112` to `+0.126`, and unmodified 3-seed `Genentech/PRESAGE F40` (`+0.054` K562, `+0.043` RPE1). Official released zero-shot context/dataset transfer checkpoints scored `0.104–0.176` raw (`PIE_replogle_wdataset`, 3 other lines) and `0.001–0.015` raw (`PIE_replogle_xdataset`, Tahoe+Jiang+ARC VCC 25+Orion).
-- **On-target shift floor & complex recovery:** `Train mean + shift` scored `0.032`--`0.074` active, `0.005` HEK293T, `0.022` HCT116, and `0.040` KOLF2.1J, dropping to `0.000` off-target masked, whereas `Tier+OWL-Orth` retained `0.238`--`0.557` active, `0.045` HCT116, and `0.135` KOLF2.1J off-target.
+- **Frozen KOLF2.1J strong-perturbation holdout (`v1.7.0-pre-kolf`, $n=1{,}642$ of `11,739` atlas genes, `1,303` clusters):** All **5/5** frozen primary contrasts on $r_{\mathrm{sys}}^{\perp}$ passed at $p_{\mathrm{Holm}} = 0.0005$ and held under off-target masking (`K1`–`K5`; $r_{\mathrm{sys}}$ and $r_{\mathrm{sys}}^{\perp}$ agreed within `0.002` across all models). Direct comparisons showed `OWL-RO` matched two-block `Complex | flat GO` (`+0.0009`, $p=0.47$), asserted `go-basic` (`KS2` `+0.001`), and `STRING v12 KRR` (`KS4` `+0.006`), `Tier+Cpx2` matched `Tier+CpxIDF` (`+0.0002`, $p=0.42$), and standalone `DM-OrthMKL` degraded `OWL-RO` (`KS3` `-0.011`). Multi-metric auditing showed null top-20 MSE gains on `K1`–`K5` ($p_{\mathrm{Holm}} \ge 0.49$), equal weights beating `OWL-RO` on retrieval (`K2` `-0.006`, $p=0.014$), and `K4` (`+0.005` on $r_{\mathrm{sys}}^{\perp}$) yielding zero gain on MSE (`+0.0002`), retrieval (`-0.001`), or Complex Portal members (`-0.003` inside vs `+0.009` outside). Complex recovery belonged to the Complex Portal block (`Tier+CpxIDF` improved `48/60` complexes, median `+0.032`, vs `Tier+Cpx2-Orth` `48/60`, median `+0.012`).
+- **Date-restricted GO rollback & asserted hierarchy ablation:** Rolling our Replogle ontology blocks back from 2025-10-10 GO-Plus / unfiltered 2026-03-04 GAF to May 2022 lowered standalone ontology scores by `0.012`--`0.028` (PRESAGE tiers use pinned 2023--2025 releases including MSigDB GO v2023.2, so date-clean multi-source evidence rests on post-2023 Nadig, HCT116, and KOLF2.1J). Asserted-only `go-basic` retained virtually all standalone five-block accuracy across active screens, HCT116, and KOLF2.1J.
+- **Comprehensive `ArcInstitute/PIE` & `Genentech/PRESAGE` validations:** Across 3 seeds (`42–44`, 2,000 steps, +shift), single-screen retrained PIE had low variance (`SD <= 0.020`); at 4,000 steps, validation AUPRC peaked by step 2,000 while `last` test $r_{\mathrm{sys}}^{\perp}$ rose to `0.271–0.429` without plateauing. `Tier+Cpx2-Orth` beat the 3-seed PIE ensemble (`+0.114` to `+0.157`), 4k `last` (`+0.112` to `+0.126`, all $p<10^{-4}$), and unmodified 3-seed `Genentech/PRESAGE F40` (`+0.054` K562, `+0.043` RPE1). On official `PIE_replogle_wdataset` `unseen_ctx_pert` splits (zero target-line labels), raw zero-target-line cross-screen `Tier+Cpx2-Orth` (`0.166–0.202`) exceeded official PIE (`0.104–0.176`) on K562 (`+0.025`, $p=0.016$), RPE1 (`+0.062`, $p=0.0001$), and HepG2 (`+0.057`, $p=0.0001$) and matched on Jurkat (`+0.013`, $p=0.32$).
+- **On-target shift floor & complex recovery:** `Train mean + shift` scored `0.032`--`0.074` active, `0.005` HEK293T, `0.022` HCT116, and `0.040` KOLF2.1J, dropping to `0.000` off-target masked, whereas `Tier+Cpx2-Orth` retained `0.238`--`0.557` active, `0.045` HCT116, and `0.135` KOLF2.1J off-target.
 
-Full component-clustered confidence intervals and reports are in [docs/confirmatory_results.md](docs/confirmatory_results.md) and [results/confirmatory/MASTER_CONFIRMATORY_REPORT.md](results/confirmatory/MASTER_CONFIRMATORY_REPORT.md). Release `v1.7.0` attaches `per_pert_metrics_v1.7.0.tar.gz`, `kolf_prospective_hipsc_predictions.npz` (`50 MB`), `orion_prospective_hct116_predictions.npz` (`515 MB`, runnable standalone via `--hct116-only` in ~4 min), and `owl_dmorth_predictions_v1.7.0.tar` (`766 MB`, all 8 exploratory screens); see [REPRODUCE.md](REPRODUCE.md).
+Full component-clustered confidence intervals and reports are in [docs/confirmatory_results.md](docs/confirmatory_results.md) and [results/confirmatory/MASTER_CONFIRMATORY_REPORT.md](results/confirmatory/MASTER_CONFIRMATORY_REPORT.md). Release `v1.8.0` attaches `per_pert_metrics_v1.8.0.tar.gz`, `kolf_prospective_hipsc_predictions.npz` (`50 MB`), `orion_prospective_hct116_predictions.npz` (`515 MB`, runnable standalone via `--hct116-only` in ~4 min), and `owl_dmorth_predictions_v1.8.0.tar` (`766 MB`, all 8 exploratory screens); see [REPRODUCE.md](REPRODUCE.md).
 
 ---
 

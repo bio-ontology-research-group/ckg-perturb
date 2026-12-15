@@ -99,15 +99,15 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
 
 ---
 
-## 3. Clean-Clone Table, Figure & Prediction Audit (Using Release `v1.7.0` Archives)
+## 3. Clean-Clone Table, Figure & Prediction Audit (Using Release `v1.8.0` Archives)
 
-Per-perturbation metric archives (`per_pert_metrics_v1.7.0.tar.gz`), full KOLF2.1J float16 predictions (`kolf_prospective_hipsc_predictions.npz`, 50 MB), full HCT116 float16 predictions (`orion_prospective_hct116_predictions.npz`, 515 MB), and full 8-screen float16 `OWL-RO`/`DM-OrthMKL` predictions with target and readout gene IDs (`owl_dmorth_predictions_v1.7.0.tar`, pre-June-2022 Replogle and pre-2024 Nadig/Orion) are published as GitHub Release assets alongside tag `v1.7.0` so any clean clone can independently verify every table, figure, standalone ~4-minute HCT116 endpoint/parallel-axis/per-complex audit, and prediction rescore without retraining GPU models:
+Per-perturbation metric archives (`per_pert_metrics_v1.8.0.tar.gz`), full KOLF2.1J float16 predictions (`kolf_prospective_hipsc_predictions.npz`, 50 MB), full HCT116 float16 predictions (`orion_prospective_hct116_predictions.npz`, 515 MB), and full 8-screen float16 `OWL-RO`/`DM-OrthMKL` predictions with target and readout gene IDs (`owl_dmorth_predictions_v1.8.0.tar`, pre-June-2022 Replogle and pre-2024 Nadig/Orion) are published as GitHub Release assets alongside tag `v1.8.0` so any clean clone can independently verify every table, figure, standalone ~4-minute HCT116 endpoint/parallel-axis/per-complex audit, and prediction rescore without retraining GPU models:
 
 ```bash
-# 1. Download and extract per-perturbation metric archives from GitHub Release v1.7.0
-curl -L -o per_pert_metrics_v1.7.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/per_pert_metrics_v1.7.0.tar.gz
-tar -xzf per_pert_metrics_v1.7.0.tar.gz -C results/confirmatory/
+# 1. Download and extract per-perturbation metric archives from GitHub Release v1.8.0
+curl -L -o per_pert_metrics_v1.8.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/per_pert_metrics_v1.8.0.tar.gz
+tar -xzf per_pert_metrics_v1.8.0.tar.gz -C results/confirmatory/
 
 # 2. Recompile all statistics, component-clustered intervals, LaTeX tables, and vector PDF figures
 uv run python scripts/compile_confirmatory_results.py
@@ -115,15 +115,15 @@ uv run python scripts/make_ismb_figures.py
 
 # 3. Standalone clean-clone HCT116 prediction, parallel-axis, and per-complex audit (515 MB; ~4 min)
 curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/orion_prospective_hct116_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/orion_prospective_hct116_predictions.npz
 uv run python scripts/run_endpoint_audit.py --hct116-only
 
-# 4. Pre-registered KOLF2.1J hiPSC float16 predictions (50 MB) & 8-screen exploratory OWL-RO / DM-OrthMKL archive
+# 4. Frozen KOLF2.1J hiPSC float16 predictions (50 MB) & 8-screen exploratory OWL-RO / DM-OrthMKL archive
 curl -L -o results/confirmatory/kolf_prospective_hipsc_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/kolf_prospective_hipsc_predictions.npz
-curl -L -o owl_dmorth_predictions_v1.7.0.tar \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/owl_dmorth_predictions_v1.7.0.tar
-tar -xf owl_dmorth_predictions_v1.7.0.tar -C results/confirmatory/
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/kolf_prospective_hipsc_predictions.npz
+curl -L -o owl_dmorth_predictions_v1.8.0.tar \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.8.0/owl_dmorth_predictions_v1.8.0.tar
+tar -xf owl_dmorth_predictions_v1.8.0.tar -C results/confirmatory/
 ```
 
 Remaining legacy raw prediction arrays (~1.4 GB) will be archived on Zenodo prior to camera-ready release.

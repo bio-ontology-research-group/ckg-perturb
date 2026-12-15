@@ -9,7 +9,7 @@ data:
   preprocessed_dirs:
   - hf://datasets/arcinstitute/PIE_replogle_nadig_essential@d4b7b6bbe7ea4fb0ad38cbdec9c4fe7dd223437f/preprocessed
   dataset_weights: null
-  split_dir: /mnt/data/u/hohndor/ckg_perturb/pie_work/splits/k562
+  split_dir: ${PIE_WORK_DIR}/splits/k562
   source_dirs:
     esm2: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/esm2
     ncbi_text: hf://datasets/arcinstitute/PIE_sources@fb624a5158a7f37dfa13a015cdacadb985549d26/ncbi_text

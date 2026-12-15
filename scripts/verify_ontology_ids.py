@@ -88,7 +88,7 @@ def inspect_release(path: Path, gaf_cutoff: str | None = None) -> dict:
             "bridges": brs[:10],
         }
     return {
-        "file": str(path),
+        "file": f"data/go/{path.name}",
         "gaf_cutoff": gaf_cutoff,
         "ckg_stats": ckg.stats,
         "n_go_ldef_axioms": n_go_ldefs,

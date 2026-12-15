@@ -1,6 +1,6 @@
 {
   "go_plus_2025": {
-    "file": "/home/leechuck/Documents/papers/causal-knowledge-graphs/data/go/go-plus-2025-10-10-elk.json",
+    "file": "data/go/go-plus-2025-10-10-elk.json",
     "gaf_cutoff": null,
     "ckg_stats": {
       "n_nodes": 82965,
@@ -409,7 +409,7 @@
     }
   },
   "go_plus_2023": {
-    "file": "/home/leechuck/Documents/papers/causal-knowledge-graphs/data/go/go-plus-2023-11-15-elk.json",
+    "file": "data/go/go-plus-2023-11-15-elk.json",
     "gaf_cutoff": "20231231",
     "ckg_stats": {
       "n_nodes": 82948,
