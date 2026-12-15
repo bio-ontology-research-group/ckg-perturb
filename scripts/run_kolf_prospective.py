@@ -276,104 +276,218 @@ def preprocess_kolf_h5ad(
         cell_bidx = np.array([b2i[str(b)] for b in batches], dtype=np.int32)
 
         matrix_key = "layers/counts" if ("layers" in f and "counts" in f["layers"]) else "X"
-        # Peek first chunk to decide CP10K + log1p normalization
-        first_chunk = next(_iter_h5_rows(f, matrix_key, n_obs, n_var, chunk_size=min(chunk_size, n_obs)))[2]
-        raw_max = float(first_chunk.data.max()) if first_chunk.nnz > 0 else 0.0
-        is_int_like = (
-            first_chunk.nnz > 0 and np.allclose(first_chunk.data[: min(1000, first_chunk.nnz)], np.round(first_chunk.data[: min(1000, first_chunk.nnz)]))
-        )
-        do_log1p = (raw_max > 50.0) or is_int_like
-        print(
-            f"  H5AD schema: n_obs={n_obs}, n_var={n_var}, matrix={matrix_key}, raw_max={raw_max:.1f}, "
-            f"do_log1p={do_log1p}, n_ntc={int(ntc_mask.sum())}, n_targets(>={min_cells} cells)={len(valid_targets)}, "
-            f"n_batches={len(uniq_batches)}",
-            flush=True,
+        m_obj = f[matrix_key]
+        m_enc = m_obj.attrs.get("encoding-type", "") if isinstance(m_obj, h5py.Group) else "dense"
+        if isinstance(m_enc, bytes):
+            m_enc = m_enc.decode("utf-8")
+        is_csc = isinstance(m_obj, h5py.Group) and (
+            m_enc == "csc_matrix" or (m_enc != "csr_matrix" and len(m_obj["indptr"]) == n_var + 1)
         )
 
-        # Pass 1: global NTC mean across all genes to pick top-K control-expressed unique symbols
-        ntc_sum = np.zeros(n_var, dtype=np.float64)
-        ntc_cnt = 0
-        for s, e, csr in _iter_h5_rows(f, matrix_key, n_obs, n_var, chunk_size=chunk_size):
-            m_ntc = ntc_mask[s:e]
-            if not m_ntc.any():
-                continue
-            sub = _normalize_chunk_cp10k_log1p(csr[m_ntc], do_log1p)
-            ntc_sum += np.asarray(sub.sum(axis=0)).ravel()
-            ntc_cnt += int(m_ntc.sum())
-        if ntc_cnt == 0:
-            raise ValueError("Zero NTC control cells found in H5AD")
-        ntc_mean_all = ntc_sum / float(ntc_cnt)
-
-        # Deduplicate gene symbols keeping highest NTC expression
-        best_col_for_sym: Dict[str, Tuple[float, int]] = {}
-        for j, sym in enumerate(var_syms):
-            sg = str(sym).strip()
-            if not sg or sg.lower() in ("nan", "none"):
-                continue
-            v = float(ntc_mean_all[j])
-            prev = best_col_for_sym.get(sg)
-            if prev is None or v > prev[0]:
-                best_col_for_sym[sg] = (v, j)
-        ranked = sorted(best_col_for_sym.items(), key=lambda kv: (-kv[1][0], kv[0]))[:top_k]
-        top_idx = np.array([kv[1][1] for kv in ranked], dtype=np.int64)
-        readout_top = [kv[0] for kv in ranked]
-        ctrl_mean_top = ntc_mean_all[top_idx].astype(np.float64)
-        k_eff = len(top_idx)
-
-        # Pass 2: batch-aware sums on top-K readout columns
         n_b = len(uniq_batches)
-        ntc_b_sum = np.zeros((n_b, k_eff), dtype=np.float64)
-        ntc_b_cnt = np.zeros(n_b, dtype=np.int64)
-        # Accumulate per-(target, batch) sum using sparse dict to avoid (n_targets * n_batches * 1000) memory
-        tb_sum: Dict[Tuple[int, int], np.ndarray] = {}
-        tb_cnt: Dict[Tuple[int, int], int] = defaultdict(int)
+        if is_csc:
+            ip = np.asarray(m_obj["indptr"][:], dtype=np.int64)
+            indices_ds = m_obj["indices"]
+            data_ds = m_obj["data"]
+            nnz_total = int(ip[-1])
+            peek_n = min(100000, nnz_total)
+            peek_dat = np.asarray(data_ds[:peek_n], dtype=np.float64) if peek_n > 0 else np.zeros(0, dtype=np.float64)
+            raw_max = float(peek_dat.max()) if len(peek_dat) > 0 else 0.0
+            is_int_like = (
+                len(peek_dat) > 0 and np.allclose(peek_dat[: min(1000, len(peek_dat))], np.round(peek_dat[: min(1000, len(peek_dat))]))
+            )
+            do_log1p = (raw_max > 50.0) or is_int_like
+            print(
+                f"  H5AD schema (CSC): n_obs={n_obs}, n_var={n_var}, nnz={nnz_total}, matrix={matrix_key}, "
+                f"raw_max={raw_max:.1f}, do_log1p={do_log1p}, n_ntc={int(ntc_mask.sum())}, "
+                f"n_targets(>={min_cells} cells)={len(valid_targets)}, n_batches={n_b}",
+                flush=True,
+            )
+            ntc_cnt = int(ntc_mask.sum())
+            if ntc_cnt == 0:
+                raise ValueError("Zero NTC control cells found in H5AD")
 
-        for s, e, csr in _iter_h5_rows(f, matrix_key, n_obs, n_var, chunk_size=chunk_size):
-            keep = ntc_mask[s:e] | (cell_tidx[s:e] >= 0)
-            if not keep.any():
-                continue
-            sub_norm = _normalize_chunk_cp10k_log1p(csr[keep], do_log1p)
-            sub_top = sub_norm[:, top_idx].toarray()
-            loc_ntc = ntc_mask[s:e][keep]
-            loc_t = cell_tidx[s:e][keep]
-            loc_b = cell_bidx[s:e][keep]
+            col_chunk = 2048
+            scale = np.ones(n_obs, dtype=np.float64)
+            if do_log1p:
+                row_sums = np.zeros(n_obs, dtype=np.float64)
+                for cs in range(0, n_var, col_chunk):
+                    ce = min(n_var, cs + col_chunk)
+                    p0, p1 = int(ip[cs]), int(ip[ce])
+                    if p1 <= p0:
+                        continue
+                    r_ind = np.asarray(indices_ds[p0:p1], dtype=np.int32)
+                    c_dat = np.maximum(np.asarray(data_ds[p0:p1], dtype=np.float64), 0.0)
+                    np.add.at(row_sums, r_ind, c_dat)
+                scale = np.zeros(n_obs, dtype=np.float64)
+                nz = row_sums > 0.0
+                scale[nz] = 1e4 / row_sums[nz]
 
-            if loc_ntc.any():
-                for bi in np.unique(loc_b[loc_ntc]):
-                    bm = loc_ntc & (loc_b == bi)
-                    ntc_b_sum[bi] += sub_top[bm].sum(axis=0)
-                    ntc_b_cnt[bi] += int(bm.sum())
+            # Pass 1 (CSC): global NTC mean across all genes
+            ntc_sum = np.zeros(n_var, dtype=np.float64)
+            for cs in range(0, n_var, col_chunk):
+                ce = min(n_var, cs + col_chunk)
+                p0, p1 = int(ip[cs]), int(ip[ce])
+                if p1 <= p0:
+                    continue
+                r_ind = np.asarray(indices_ds[p0:p1], dtype=np.int32)
+                c_dat = np.asarray(data_ds[p0:p1], dtype=np.float64)
+                col_ids = np.repeat(np.arange(ce - cs, dtype=np.int32), np.diff(ip[cs : ce + 1]))
+                m = ntc_mask[r_ind]
+                if not m.any():
+                    continue
+                v = c_dat[m]
+                if do_log1p:
+                    v = np.log1p(np.maximum(v, 0.0) * scale[r_ind[m]])
+                ntc_sum[cs:ce] = np.bincount(col_ids[m], weights=v, minlength=ce - cs)
+            ntc_mean_all = ntc_sum / float(ntc_cnt)
 
-            pert_rows = np.where(loc_t >= 0)[0]
-            if len(pert_rows) > 0:
-                pairs = np.stack([loc_t[pert_rows], loc_b[pert_rows]], axis=1)
-                uniq_p, inv = np.unique(pairs, axis=0, return_inverse=True)
-                for pi, (ti, bi) in enumerate(uniq_p):
-                    rm = pert_rows[inv == pi]
-                    key_tb = (int(ti), int(bi))
-                    if key_tb not in tb_sum:
-                        tb_sum[key_tb] = sub_top[rm].sum(axis=0)
-                    else:
-                        tb_sum[key_tb] += sub_top[rm].sum(axis=0)
-                    tb_cnt[key_tb] += int(len(rm))
+            best_col_for_sym: Dict[str, Tuple[float, int]] = {}
+            for j, sym in enumerate(var_syms):
+                sg = str(sym).strip()
+                if not sg or sg.lower() in ("nan", "none"):
+                    continue
+                v = float(ntc_mean_all[j])
+                prev = best_col_for_sym.get(sg)
+                if prev is None or v > prev[0]:
+                    best_col_for_sym[sg] = (v, j)
+            ranked = sorted(best_col_for_sym.items(), key=lambda kv: (-kv[1][0], kv[0]))[:top_k]
+            top_idx = np.array([kv[1][1] for kv in ranked], dtype=np.int64)
+            readout_top = [kv[0] for kv in ranked]
+            ctrl_mean_top = ntc_mean_all[top_idx].astype(np.float64)
+            k_eff = len(top_idx)
 
-        # Batch NTC means (fallback global NTC if < 10 NTC cells in a batch)
-        ntc_b_mean = np.zeros((n_b, k_eff), dtype=np.float64)
-        n_batches_used_local = 0
-        for bi in range(n_b):
-            if ntc_b_cnt[bi] >= 10:
-                ntc_b_mean[bi] = ntc_b_sum[bi] / float(ntc_b_cnt[bi])
-                n_batches_used_local += 1
-            else:
-                ntc_b_mean[bi] = ctrl_mean_top
+            # Pass 2 (CSC): read ONLY the top-K selected columns for exact batch-aware pseudobulk
+            ntc_b_cnt = np.bincount(cell_bidx[ntc_mask], minlength=n_b).astype(np.int64)
+            ntc_b_sum = np.zeros((n_b, k_eff), dtype=np.float64)
+            pert_sum = np.zeros((len(valid_targets), k_eff), dtype=np.float64)
+            for k, j in enumerate(top_idx):
+                p0, p1 = int(ip[j]), int(ip[j + 1])
+                if p1 <= p0:
+                    continue
+                r_ind = np.asarray(indices_ds[p0:p1], dtype=np.int32)
+                v = np.asarray(data_ds[p0:p1], dtype=np.float64)
+                if do_log1p:
+                    v = np.log1p(np.maximum(v, 0.0) * scale[r_ind])
+                m_n = ntc_mask[r_ind]
+                if m_n.any():
+                    ntc_b_sum[:, k] = np.bincount(cell_bidx[r_ind[m_n]], weights=v[m_n], minlength=n_b)
+                ti_r = cell_tidx[r_ind]
+                m_p = ti_r >= 0
+                if m_p.any():
+                    pert_sum[:, k] = np.bincount(ti_r[m_p], weights=v[m_p], minlength=len(valid_targets))
 
-        D_top = np.zeros((len(valid_targets), k_eff), dtype=np.float64)
-        n_cells_per_pert = np.zeros(len(valid_targets), dtype=np.int64)
-        for (ti, bi), svec in tb_sum.items():
-            cnt = tb_cnt[(ti, bi)]
-            D_top[ti] += svec - float(cnt) * ntc_b_mean[bi]
-            n_cells_per_pert[ti] += cnt
-        D_top /= np.maximum(n_cells_per_pert[:, None], 1).astype(np.float64)
+            ntc_b_mean = np.zeros((n_b, k_eff), dtype=np.float64)
+            n_batches_used_local = 0
+            for bi in range(n_b):
+                if ntc_b_cnt[bi] >= 10:
+                    ntc_b_mean[bi] = ntc_b_sum[bi] / float(ntc_b_cnt[bi])
+                    n_batches_used_local += 1
+                else:
+                    ntc_b_mean[bi] = ctrl_mean_top
+
+            pert_cell_mask = cell_tidx >= 0
+            C_tb = np.zeros((len(valid_targets), n_b), dtype=np.float64)
+            np.add.at(C_tb, (cell_tidx[pert_cell_mask], cell_bidx[pert_cell_mask]), 1.0)
+            n_cells_per_pert = C_tb.sum(axis=1).astype(np.int64)
+            D_top = (pert_sum - C_tb @ ntc_b_mean) / np.maximum(n_cells_per_pert[:, None], 1).astype(np.float64)
+        else:
+            # Peek first chunk to decide CP10K + log1p normalization
+            first_chunk = next(_iter_h5_rows(f, matrix_key, n_obs, n_var, chunk_size=min(chunk_size, n_obs)))[2]
+            raw_max = float(first_chunk.data.max()) if first_chunk.nnz > 0 else 0.0
+            is_int_like = (
+                first_chunk.nnz > 0 and np.allclose(first_chunk.data[: min(1000, first_chunk.nnz)], np.round(first_chunk.data[: min(1000, first_chunk.nnz)]))
+            )
+            do_log1p = (raw_max > 50.0) or is_int_like
+            print(
+                f"  H5AD schema (CSR): n_obs={n_obs}, n_var={n_var}, matrix={matrix_key}, raw_max={raw_max:.1f}, "
+                f"do_log1p={do_log1p}, n_ntc={int(ntc_mask.sum())}, n_targets(>={min_cells} cells)={len(valid_targets)}, "
+                f"n_batches={n_b}",
+                flush=True,
+            )
+
+            # Pass 1: global NTC mean across all genes to pick top-K control-expressed unique symbols
+            ntc_sum = np.zeros(n_var, dtype=np.float64)
+            ntc_cnt = 0
+            for s, e, csr in _iter_h5_rows(f, matrix_key, n_obs, n_var, chunk_size=chunk_size):
+                m_ntc = ntc_mask[s:e]
+                if not m_ntc.any():
+                    continue
+                sub = _normalize_chunk_cp10k_log1p(csr[m_ntc], do_log1p)
+                ntc_sum += np.asarray(sub.sum(axis=0)).ravel()
+                ntc_cnt += int(m_ntc.sum())
+            if ntc_cnt == 0:
+                raise ValueError("Zero NTC control cells found in H5AD")
+            ntc_mean_all = ntc_sum / float(ntc_cnt)
+
+            # Deduplicate gene symbols keeping highest NTC expression
+            best_col_for_sym: Dict[str, Tuple[float, int]] = {}
+            for j, sym in enumerate(var_syms):
+                sg = str(sym).strip()
+                if not sg or sg.lower() in ("nan", "none"):
+                    continue
+                v = float(ntc_mean_all[j])
+                prev = best_col_for_sym.get(sg)
+                if prev is None or v > prev[0]:
+                    best_col_for_sym[sg] = (v, j)
+            ranked = sorted(best_col_for_sym.items(), key=lambda kv: (-kv[1][0], kv[0]))[:top_k]
+            top_idx = np.array([kv[1][1] for kv in ranked], dtype=np.int64)
+            readout_top = [kv[0] for kv in ranked]
+            ctrl_mean_top = ntc_mean_all[top_idx].astype(np.float64)
+            k_eff = len(top_idx)
+
+            # Pass 2: batch-aware sums on top-K readout columns
+            ntc_b_sum = np.zeros((n_b, k_eff), dtype=np.float64)
+            ntc_b_cnt = np.zeros(n_b, dtype=np.int64)
+            tb_sum: Dict[Tuple[int, int], np.ndarray] = {}
+            tb_cnt: Dict[Tuple[int, int], int] = defaultdict(int)
+
+            for s, e, csr in _iter_h5_rows(f, matrix_key, n_obs, n_var, chunk_size=chunk_size):
+                keep = ntc_mask[s:e] | (cell_tidx[s:e] >= 0)
+                if not keep.any():
+                    continue
+                sub_norm = _normalize_chunk_cp10k_log1p(csr[keep], do_log1p)
+                sub_top = sub_norm[:, top_idx].toarray()
+                loc_ntc = ntc_mask[s:e][keep]
+                loc_t = cell_tidx[s:e][keep]
+                loc_b = cell_bidx[s:e][keep]
+
+                if loc_ntc.any():
+                    for bi in np.unique(loc_b[loc_ntc]):
+                        bm = loc_ntc & (loc_b == bi)
+                        ntc_b_sum[bi] += sub_top[bm].sum(axis=0)
+                        ntc_b_cnt[bi] += int(bm.sum())
+
+                pert_rows = np.where(loc_t >= 0)[0]
+                if len(pert_rows) > 0:
+                    pairs = np.stack([loc_t[pert_rows], loc_b[pert_rows]], axis=1)
+                    uniq_p, inv = np.unique(pairs, axis=0, return_inverse=True)
+                    for pi, (ti, bi) in enumerate(uniq_p):
+                        rm = pert_rows[inv == pi]
+                        key_tb = (int(ti), int(bi))
+                        if key_tb not in tb_sum:
+                            tb_sum[key_tb] = sub_top[rm].sum(axis=0)
+                        else:
+                            tb_sum[key_tb] += sub_top[rm].sum(axis=0)
+                        tb_cnt[key_tb] += int(len(rm))
+
+            # Batch NTC means (fallback global NTC if < 10 NTC cells in a batch)
+            ntc_b_mean = np.zeros((n_b, k_eff), dtype=np.float64)
+            n_batches_used_local = 0
+            for bi in range(n_b):
+                if ntc_b_cnt[bi] >= 10:
+                    ntc_b_mean[bi] = ntc_b_sum[bi] / float(ntc_b_cnt[bi])
+                    n_batches_used_local += 1
+                else:
+                    ntc_b_mean[bi] = ctrl_mean_top
+
+            D_top = np.zeros((len(valid_targets), k_eff), dtype=np.float64)
+            n_cells_per_pert = np.zeros(len(valid_targets), dtype=np.int64)
+            for (ti, bi), svec in tb_sum.items():
+                cnt = tb_cnt[(ti, bi)]
+                D_top[ti] += svec - float(cnt) * ntc_b_mean[bi]
+                n_cells_per_pert[ti] += cnt
+            D_top /= np.maximum(n_cells_per_pert[:, None], 1).astype(np.float64)
 
     meta = {
         "h5ad_path": str(h5ad_path.name),

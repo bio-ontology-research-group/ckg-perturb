@@ -935,6 +935,33 @@ def test_kolf_end_to_end_synthetic(tmp_path):
     assert meta["top_k"] == 25
     assert meta["n_ntc_cells"] == 80
 
+    # Verify CSC HDF5 layout produces bit-equivalent pseudobulk matrix to CSR
+    csc = sparse.csc_matrix(counts)
+    h5_csc = tmp_path / "synthetic_kolf_csc.h5ad"
+    with h5py.File(h5_csc, "w") as f:
+        lg = f.create_group("layers")
+        cg = lg.create_group("counts")
+        cg.attrs["encoding-type"] = "csc_matrix"
+        cg.create_dataset("data", data=csc.data)
+        cg.create_dataset("indices", data=csc.indices)
+        cg.create_dataset("indptr", data=csc.indptr)
+        og = f.create_group("obs")
+        for col_name, vals in (("gene_target", rows_target), ("perturbed", rows_pert), ("batch", rows_batch)):
+            cats = sorted(set(vals))
+            c2i = {c: i for i, c in enumerate(cats)}
+            sub = og.create_group(col_name)
+            sub.create_dataset("categories", data=np.array(cats, dtype="S"))
+            sub.create_dataset("codes", data=np.array([c2i[v] for v in vals], dtype=np.int32))
+        vg = f.create_group("var")
+        vg.attrs["_index"] = "_index"
+        vg.create_dataset("_index", data=np.array(var_syms, dtype="S"))
+    cache_csc = tmp_path / "kolf_cache_csc.npz"
+    mod.preprocess_kolf_h5ad(h5_csc, cache_csc, min_cells=30, top_k=25, verify_md5=False, chunk_size=128)
+    z_csr, z_csc = np.load(cache_npz, allow_pickle=True), np.load(cache_csc, allow_pickle=True)
+    assert list(z_csr["pert_genes"]) == list(z_csc["pert_genes"])
+    assert list(z_csr["readout_top"]) == list(z_csc["readout_top"])
+    assert np.allclose(z_csr["D_top"], z_csc["D_top"], atol=1e-12)
+
     # Build minimal synthetic OntologyCKG + PRESAGE + STRING for full --fold/--merge test
     ckg = OntologyCKG()
     ckg.isa_go["GO:0015934"].add(CPX_ROOT_GO)
