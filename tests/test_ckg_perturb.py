@@ -858,5 +858,132 @@ def test_owl_ro_block_extraction():
     assert "GO:0005730" in blks["gaf_loc"]["BOP1"]
 
 
+def test_kolf_contract_integrity():
+    import hashlib
+    import json
+
+    sha_file = REPO_ROOT / "PROSPECTIVE_KOLF_CONTRACT.sha256"
+    assert sha_file.exists()
+    for line in sha_file.read_text().splitlines():
+        if not line.strip():
+            continue
+        expected, fname = line.split()
+        actual = hashlib.sha256((REPO_ROOT / fname).read_bytes()).hexdigest()
+        assert actual == expected, f"SHA-256 mismatch for {fname}"
+    c = json.loads((REPO_ROOT / "PROSPECTIVE_KOLF_CONTRACT.json").read_text())
+    assert [x["id"] for x in c["primary_contrasts"]] == ["K1", "K2", "K3", "K4", "K5"]
+    assert all(x["metric"] == "r_sys_orth" for x in c["primary_contrasts"])
+    assert c["dataset"]["expected_md5"] == "28bcfff0679e7c6c35bdd584f3626362"
+
+
+def test_kolf_end_to_end_synthetic(tmp_path):
+    import importlib.util
+    import h5py
+    from scipy import sparse
+    from ckg_perturb.ontology import CPX_ROOT_GO, OntologyCKG, REL_ASSEMBLY_OF
+
+    spec = importlib.util.spec_from_file_location(
+        "run_kolf_prospective", REPO_ROOT / "scripts" / "run_kolf_prospective.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    rng = np.random.default_rng(20261215)
+    n_genes_t, n_var = 25, 40
+    pert_syms = [f"G{i}" for i in range(n_genes_t)]
+    var_syms = [f"G{i}" for i in range(n_var)]
+
+    # Build a synthetic AnnData-compatible HDF5 file with categorical obs, batches, and CSR layers/counts
+    h5_path = tmp_path / "synthetic_kolf.h5ad"
+    rows_target, rows_pert, rows_batch = [], [], []
+    for bi in range(2):
+        for _ in range(40):
+            rows_target.append("NTC")
+            rows_pert.append("False")
+            rows_batch.append(f"B{bi}")
+        for g in pert_syms:
+            for _ in range(18):  # 36 cells/target total across 2 batches (>=30)
+                rows_target.append(g)
+                rows_pert.append("True")
+                rows_batch.append(f"B{bi}")
+    n_obs = len(rows_target)
+    counts = rng.poisson(lam=2.0, size=(n_obs, n_var)).astype(np.float32)
+    counts[:, :10] += 8.0
+    csr = sparse.csr_matrix(counts)
+
+    with h5py.File(h5_path, "w") as f:
+        lg = f.create_group("layers")
+        cg = lg.create_group("counts")
+        cg.attrs["encoding-type"] = "csr_matrix"
+        cg.create_dataset("data", data=csr.data)
+        cg.create_dataset("indices", data=csr.indices)
+        cg.create_dataset("indptr", data=csr.indptr)
+        og = f.create_group("obs")
+        for col_name, vals in (("gene_target", rows_target), ("perturbed", rows_pert), ("batch", rows_batch)):
+            cats = sorted(set(vals))
+            c2i = {c: i for i, c in enumerate(cats)}
+            sub = og.create_group(col_name)
+            sub.create_dataset("categories", data=np.array(cats, dtype="S"))
+            sub.create_dataset("codes", data=np.array([c2i[v] for v in vals], dtype=np.int32))
+        vg = f.create_group("var")
+        vg.attrs["_index"] = "_index"
+        vg.create_dataset("_index", data=np.array(var_syms, dtype="S"))
+
+    cache_npz = tmp_path / "kolf_cache.npz"
+    meta = mod.preprocess_kolf_h5ad(h5_path, cache_npz, min_cells=30, top_k=25, verify_md5=False, chunk_size=128)
+    assert meta["n_targets"] == n_genes_t
+    assert meta["top_k"] == 25
+    assert meta["n_ntc_cells"] == 80
+
+    # Build minimal synthetic OntologyCKG + PRESAGE + STRING for full --fold/--merge test
+    ckg = OntologyCKG()
+    ckg.isa_go["GO:0015934"].add(CPX_ROOT_GO)
+    ckg.isa_go["GO:0022625"].add("GO:0015934")
+    ckg.ldefs["GO:0000027"].append((REL_ASSEMBLY_OF, "GO:0015934", ("GO:0022607",)))
+    for i, g in enumerate(pert_syms):
+        if i < 12:
+            cid = f"CPX-{i // 6}"
+            ckg.complex_members.setdefault(cid, set()).add(g)
+            ckg.gene_complexes.setdefault(g, set()).add(cid)
+            ckg.gene_go_direct[g].add("GO:0022625")
+            ckg.gene_gaf_partof[g].add("GO:0022625")
+        else:
+            ckg.gene_go_direct[g].add("GO:0000027")
+            ckg.gene_gaf_bp[g].add("GO:0000027")
+        ckg.gene_gaf_mf[g].add(f"GO:000{1000 + (i % 4)}")
+        ckg.gene_gaf_loc[g].add(f"GO:000{2000 + (i % 3)}")
+
+    K_eye = np.eye(n_genes_t, dtype=np.float64)
+    K_tiers = {t: K_eye.copy() for t in mod.TIER_NAMES}
+    adj_str = {g: [(pert_syms[(i + 1) % n_genes_t], 0.85)] for i, g in enumerate(pert_syms)}
+
+    for fi in range(5):
+        mod.run_kolf_evaluation(
+            cache_npz=cache_npz,
+            out_dir=tmp_path,
+            only_fold=fi,
+            n_rand5_seeds=3,
+            ckg_override=ckg,
+            ckg_asserted_override=ckg,
+            presage_kernels_override=(K_tiers, K_eye, K_eye),
+            string_adj_override=adj_str,
+        )
+    rep = mod.run_kolf_evaluation(
+        cache_npz=cache_npz,
+        out_dir=tmp_path,
+        merge_only=True,
+        n_rand5_seeds=3,
+        ckg_override=ckg,
+        ckg_asserted_override=ckg,
+    )
+    assert rep["n_obs"] == n_genes_t
+    assert [r["id"] for r in rep["primary_contrasts"]] == ["K1", "K2", "K3", "K4", "K5"]
+    assert all("p_holm" in r for r in rep["primary_contrasts"])
+    assert rep["rand5_20seed_summary"]["r_sys_orth"]["n_seeds"] == 3
+    assert abs(rep["summary"]["train_mean"]["all"]["r_sys_orth"]) < 1e-12
+    assert abs(rep["summary"]["train_mean_selfDO"]["all"]["r_sys_orth_offtarget"]) < 1e-12
+
+
+
 
 

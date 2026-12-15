@@ -1,0 +1,145 @@
+{
+  "contract_version": "1.0.0",
+  "freeze_date": "2026-12-15",
+  "target_tag": "v1.7.0-pre-kolf",
+  "status": "frozen_before_download",
+  "purpose": "Single-shot pre-registered confirmatory evaluation of OWL-RO, DM-OrthMKL, multi-source Tier-MKL+OWL-Orth, and mean-orthogonalized residual correlation (r_sys_orth) on a previously unused human genome-scale CRISPRi Perturb-seq atlas.",
+  "dataset": {
+    "name": "KOLF2.1J Perturbation Cell Atlas (Strong Perturbations)",
+    "citation": "Doctor Y, Nourreddine S, Mali P (2026) A genome-scale CRISPRi perturbation atlas of human induced pluripotent stem cells. Nature Biotechnology (bioRxiv 10.1101/2024.11.03.621734).",
+    "source_doi": "10.25452/figshare.plus.27261219.v1",
+    "license": "CC BY 4.0",
+    "filename": "KOLF_Strong_Perturbations.h5ad",
+    "expected_md5": "28bcfff0679e7c6c35bdd584f3626362",
+    "mirror_hf_repo": "Boom5426/iPSC-CRISPRi-PerturbSeq",
+    "mirror_path": "doctor2024_kolf2.1j_atlas/KOLF_Strong_Perturbations.h5ad"
+  },
+  "preprocessing": {
+    "count_source": "layers['counts'] if present else X",
+    "normalization": "CP10K + log1p per cell if raw/non-log counts (max > 50 or integer dtype), else as stored",
+    "ntc_rule": "obs['perturbed'] == 'False' (fallback obs['gene_target'] == 'NTC')",
+    "target_column": "obs['gene_target'] (excluding NTC, missing, or multi-guide '|' strings)",
+    "min_cells_per_target": 30,
+    "readout_selection": "Top 1,000 genes by global NTC mean normalized expression",
+    "control_subtraction": "Batch-aware mean(target, batch) - mean(NTC, batch) weighted by target cells per batch (fallback global NTC if batch column absent or <10 NTC cells in batch)"
+  },
+  "knowledge_snapshots": {
+    "go_plus": "go-plus-2023-11-15-elk.json",
+    "go_basic_asserted": "go-basic-2023-11-15.json",
+    "gaf_date_cutoff": "20231231",
+    "complex_portal": "9606.tsv (pinned snapshot)",
+    "string_v12": "9606.protein.links.detailed.v12.0.txt.gz (experimental+database >= 0.7, top m=32)",
+    "presage": "Zenodo record 15587986 (40 sources, May 2025)"
+  },
+  "cv_and_inference": {
+    "outer_cv_folds": 5,
+    "outer_cv_seed": 20261215,
+    "inner_cv_folds": 3,
+    "inner_cv_seed_rule": "20261215 + fold_i (strided iperm[k::3])",
+    "primary_endpoint": "r_sys_orth",
+    "cluster_unit": "full-graph Complex Portal connected components",
+    "bootstrap_draws": 5000,
+    "signflip_permutations": 10000,
+    "multiplicity_correction": "Holm-Bonferroni within the 5-contrast primary family at alpha=0.05 (two-sided)",
+    "on_target_shift": "Training-median knockdown on target self-readout when in top-1,000 readouts (+shift), reported alongside Train mean + shift and off-target-masked r_sys_orth"
+  },
+  "primary_contrasts": [
+    {
+      "id": "K1",
+      "model_a": "owl_ro_5blk_mse_selfDO",
+      "model_b": "rand_5blk_owl_mse_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "OWL-RO 5-block (MSE, +shift) vs block-size-matched Rand 5-blk (MSE, +shift)"
+    },
+    {
+      "id": "K2",
+      "model_a": "owl_ro_5blk_mse_selfDO",
+      "model_b": "owl_ro_5blk_eqnorm_mse_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "OWL-RO 5-block (MSE, +shift) vs equal-weight OWL-RO Eq-norm (MSE, +shift)"
+    },
+    {
+      "id": "K3",
+      "model_a": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO",
+      "model_b": "KRR_PRESAGE_F40_TierMKL_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "Multi-source Tier-MKL + OWL-Orth (+shift) vs PRESAGE F40 Tier-MKL (+shift)"
+    },
+    {
+      "id": "K4",
+      "model_a": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO",
+      "model_b": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_MSE_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "Multi-source Tier-MKL + OWL-Orth (+shift) vs MSE-selected Tier-MKL + OWL-RO (+shift)"
+    },
+    {
+      "id": "K5",
+      "model_a": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO",
+      "model_b": "string_v12_expdb_krr_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "Multi-source Tier-MKL + OWL-Orth (+shift) vs plain STRING v12 KRR (+shift)"
+    }
+  ],
+  "secondary_contrasts": [
+    {
+      "id": "KS1",
+      "model_a": "owl_ro_5blk_mse_selfDO",
+      "model_b": "untyped_go_krr_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "OWL-RO 5-block (MSE, +shift) vs Untyped GO KRR (+shift)"
+    },
+    {
+      "id": "KS2",
+      "model_a": "owl_ro_5blk_mse_selfDO",
+      "model_b": "asserted_go_basic_5blk_mse_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "ELK GO-Plus OWL-RO (MSE, +shift) vs asserted-only go-basic 5-block (MSE, +shift)"
+    },
+    {
+      "id": "KS3",
+      "model_a": "owl_ro_5blk_dmorth_selfDO",
+      "model_b": "owl_ro_5blk_mse_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "Standalone OWL-Orth (+shift) vs OWL-RO (MSE, +shift)"
+    },
+    {
+      "id": "KS4",
+      "model_a": "owl_ro_5blk_mse_selfDO",
+      "model_b": "string_v12_expdb_krr_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "Standalone OWL-RO (MSE, +shift) vs plain STRING v12 KRR (+shift)"
+    },
+    {
+      "id": "KS5",
+      "model_a": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO",
+      "model_b": "KRR_PRESAGE_Full_40_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "Multi-source Tier-MKL + OWL-Orth (+shift) vs unweighted PRESAGE F40 (+shift)"
+    },
+    {
+      "id": "KS6",
+      "model_a": "KRR_PRESAGE_F40_TierMKL_plus_CpxOWL_DMOrth_selfDO",
+      "model_b": "zo1_string_v12_op_selfDO",
+      "metric": "r_sys_orth",
+      "stratum": "all",
+      "description": "Multi-source Tier-MKL + OWL-Orth (+shift) vs reimplemented STRING v12 Zo-1 arm (+shift)"
+    }
+  ],
+  "secondary_diagnostics": [
+    "20-seed Rand 5-blk (MSE) null distribution (seeds 20261213..20261232) on r_sys_orth, tie-corrected retrieval, and top-20 MSE",
+    "Off-target-masked r_sys_orth (excluding each target's own readout coordinate) for every evaluated model",
+    "Train mean + shift on-target floor and No-change (p=0) standard r_sys vs r_sys_orth audit",
+    "Standalone OWL-Orth vs OWL-RO (MSE) trade-offs on tie-corrected retrieval and top-20 MSE",
+    "Per-complex recovery (>= 5 tested subunits) for Tier-MKL + CpxIDF and Tier-MKL + OWL-Orth vs Tier-MKL"
+  ]
+}
