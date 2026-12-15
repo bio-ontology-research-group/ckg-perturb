@@ -78,6 +78,19 @@ ad469c852ba9b8b5489749c7987467687aa566598fc0706fd7232aa27edce27b  TxPert/data/gr
 ee12dc16c54d5d45cf00c2983e50f1531eafc8bada6513ff14a4429445f70cf5  go/go-plus-2022-05-16.json
 368f9bdbfeca307f7264d12d643bd9459cca92cd9826644fba9ada88c8bbe1ba  go/go-basic-2022-05-16.json
 ed1acd0717356c0109bbf3b0f7848ef8d40d80f037ca3eacd0c934c37af271fb  go/go-basic-2023-11-15.json
+#
+# Pre-Registered Confirmatory Holdout Dataset: KOLF2.1J Human hiPSC Perturb-seq Atlas (Nourreddine, Doctor, Mali et al., Nature Biotechnology 2026; DOI 10.1038/s41587-026-03199-w):
+#   - Source: Figshare+ DOI 10.25452/figshare.plus.27261219.v1 (CC BY 4.0) / HF mirror Boom5426/iPSC-CRISPRi-PerturbSeq
+#   - File: KOLF_Strong_Perturbations.h5ad (46,718,752,086 bytes; verified MD5 28bcfff0679e7c6c35bdd584f3626362)
+#   - Pre-registration tag frozen before data download: v1.7.0-pre-kolf (commit 70414fe)
+#   - Post-tag execution-only CSC HDF5 layout fix (unit-tested bit-equivalent to CSR, atol=1e-12): commit 3f60f6a
+#   - All 16 Orix Slurm logs archived in docs/kolf_run_logs/
+#
+# Official Released ArcInstitute/PIE Checkpoints & Multi-Seed / 4,000-Step Audit (Verma et al., 2026):
+#   - Multi-context checkpoints: huggingface.co/arcinstitute/PIE_replogle_wdataset ({k562,rpe1,hepg2,jurkat}/best_auprc.ckpt)
+#   - Cross-dataset checkpoint:  huggingface.co/arcinstitute/PIE_replogle_xdataset (best_auprc.ckpt; Tahoe+Jiang+ARC VCC 25+Orion, zero Replogle labels)
+#   - Canonical splits:          huggingface.co/datasets/arcinstitute/PIE_splits (commit 396ab956)
+#   - Single-screen 3-seed (42, 43, 44; 2,000 steps) + 4,000-step (seed 42) evaluation script: scripts/eval_pie_comprehensive.py
 
 
 

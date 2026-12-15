@@ -1,0 +1,4 @@
+Verifying MD5 of /mnt/data/u/hohndor/ckg_perturb/data/kolf/KOLF_Strong_Perturbations.h5ad ...
+  [MD5 OK] 28bcfff0679e7c6c35bdd584f3626362
+  H5AD schema (CSC): n_obs=232438, n_var=38606, nnz=671916481, matrix=layers/counts, raw_max=7.0, do_log1p=True, n_ntc=35424, n_targets(>=30 cells)=1642, n_batches=3
+Saved KOLF pseudobulk cache /mnt/data/u/hohndor/ckg_perturb/data/kolf/kolf_pseudobulk_top1000.npz: n_targets=1642, top_k=1000 (96.3s)

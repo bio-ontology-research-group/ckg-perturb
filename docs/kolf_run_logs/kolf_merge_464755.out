@@ -1,0 +1,8 @@
+
+=== KOLF2.1J PRE-REGISTERED PRIMARY RESULTS (n=1642, clusters=1303) ===
+  K1: +0.0109 [+0.0062, +0.0155] p_raw=9.999e-05 p_Holm=0.0005 PASS=True (offtarget=+0.0116)
+  K2: +0.0063 [+0.0033, +0.0094] p_raw=9.999e-05 p_Holm=0.0005 PASS=True (offtarget=+0.0062)
+  K3: +0.0119 [+0.0095, +0.0141] p_raw=9.999e-05 p_Holm=0.0005 PASS=True (offtarget=+0.0123)
+  K4: +0.0053 [+0.0020, +0.0083] p_raw=9.999e-05 p_Holm=0.0005 PASS=True (offtarget=+0.0056)
+  K5: +0.0164 [+0.0088, +0.0241] p_raw=9.999e-05 p_Holm=0.0005 PASS=True (offtarget=+0.0163)
+Saved /mnt/data/u/hohndor/ckg_perturb/ckg-perturb/results/confirmatory/kolf_prospective_hipsc.json, /mnt/data/u/hohndor/ckg_perturb/ckg-perturb/results/confirmatory/kolf_prospective_hipsc_per_pert.npz, /mnt/data/u/hohndor/ckg_perturb/ckg-perturb/results/confirmatory/kolf_prospective_hipsc_predictions.npz (12.7s)

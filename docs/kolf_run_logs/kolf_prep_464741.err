@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/scripts/run_kolf_prospective.py", line 1088, in <module>
+    main()
+  File "/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/scripts/run_kolf_prospective.py", line 1065, in main
+    preprocess_kolf_h5ad(
+  File "/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/scripts/run_kolf_prospective.py", line 280, in preprocess_kolf_h5ad
+    first_chunk = next(_iter_h5_rows(f, matrix_key, n_obs, n_var, chunk_size=min(chunk_size, n_obs)))[2]
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/data/u/hohndor/ckg_perturb/ckg-perturb/scripts/run_kolf_prospective.py", line 189, in _iter_h5_rows
+    raise ValueError(f"Unsupported HDF5 matrix layout for {matrix_key}: enc={enc!r}, len(indptr)={len(indptr)}")
+ValueError: Unsupported HDF5 matrix layout for layers/counts: enc='csc_matrix', len(indptr)=38607

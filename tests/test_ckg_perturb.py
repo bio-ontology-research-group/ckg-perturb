@@ -1011,6 +1011,24 @@ def test_kolf_end_to_end_synthetic(tmp_path):
     assert abs(rep["summary"]["train_mean_selfDO"]["all"]["r_sys_orth_offtarget"]) < 1e-12
 
 
+def test_kolf_registered_family_matches_contract():
+    """Verify compiled master stats lock KOLF2.1J K1-K5 strictly to PROSPECTIVE_KOLF_CONTRACT.json."""
+    contract = json.loads((REPO_ROOT / "PROSPECTIVE_KOLF_CONTRACT.json").read_text())
+    kolf_p = REPO_ROOT / "results" / "confirmatory" / "kolf_prospective_hipsc.json"
+    master_p = REPO_ROOT / "results" / "confirmatory" / "master_confirmatory_stats.json"
+    if not (kolf_p.exists() and master_p.exists()):
+        return
+    kolf = json.loads(kolf_p.read_text())
+    master = json.loads(master_p.read_text())
+    assert [r["id"] for r in kolf["primary_contrasts"]] == [r["id"] for r in contract["primary_contrasts"]]
+    if "kolf_registered_k1_k5_map" in master:
+        assert set(master["kolf_registered_k1_k5_map"].values()) == {"K1", "K2", "K3", "K4", "K5"}
+        for r in kolf["primary_contrasts"]:
+            got = master["kolf_by_id"][r["id"]]
+            assert abs(got["delta"] - r["delta"]) < 1e-12
+            assert abs(got["p_holm"] - r["p_holm"]) < 1e-12
+
+
 
 
 

@@ -55,7 +55,7 @@ plt.rcParams.update({
     "ps.fonttype": 42,
 })
 
-ALL8_DS = [
+ALL9_DS = [
     "replogle_k562_essential",
     "replogle_rpe1_essential",
     "nadig_hepg2",
@@ -64,6 +64,7 @@ ALL8_DS = [
     "replogle_k562_gwps_cpx_ood",
     "orion_hek293t",
     "orion_hct116",
+    "kolf21j_hipsc_strong",
 ]
 DS_COMPACT = {
     "replogle_k562_essential": "K562",
@@ -74,6 +75,7 @@ DS_COMPACT = {
     "replogle_k562_gwps_cpx_ood": "OOD",
     "orion_hek293t": "HEK*",
     "orion_hct116": "HCT*",
+    "kolf21j_hipsc_strong": "KOLF$^R$",
 }
 
 
@@ -113,7 +115,7 @@ def make_fig1_method():
     # Panel A: OWL-RO 5-block ontology kernel
     axA.text(
         0.0, 3.82,
-        "a  OWL-RO five-block ontology kernel (pre-2022 Replogle; pre-2024 Nadig/Orion)",
+        "a  OWL-RO five-block ontology kernel (pre-2022 Replogle; pre-2024 Nadig/Orion/KOLF)",
         fontsize=7.8, fontweight="bold", color=C_DARK, va="top",
     )
 
@@ -237,7 +239,7 @@ def make_fig2_ablations_biology(master: dict):
     contrasts_unt = master["contrasts_untouched"]
     contrasts_all = master["contrasts"]
     ea = master.get("endpoint_audit", {})
-    ds_keys = [d for d in ALL8_DS if d in master["summary"]]
+    ds_keys = [d for d in ALL9_DS if d in master["summary"]]
 
     fig, axes = plt.subplots(1, 3, figsize=(7.10, 2.75), gridspec_kw={"width_ratios": [1.32, 0.92, 1.24]})
 
@@ -274,7 +276,7 @@ def make_fig2_ablations_biology(master: dict):
     ax.set_xticklabels([DS_COMPACT[d] for d in ds_keys], rotation=35, ha="right", fontsize=6.6)
     ax.set_ylabel("Paired $\\Delta r_{\\mathrm{sys}}^{\\perp}$ (95% CI)", fontsize=7.0)
     ax.set_ylim(ymin_s, ymax_s)
-    ax.set_title("a  Exploratory ablations", loc="left", fontsize=7.6, pad=4)
+    ax.set_title("a  Ablations & KOLF$^R$ holdout", loc="left", fontsize=7.6, pad=4)
     ax.legend(frameon=False, fontsize=6.5, ncol=1, loc="upper right", handletextpad=0.3, handlelength=0.9, borderpad=0.1, labelspacing=0.18)
     ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
 

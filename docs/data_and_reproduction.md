@@ -1,11 +1,12 @@
 # Data Acquisition and Benchmark Reproduction Guide
 
-All evaluation protocols follow [`CONFIRMATORY_CONTRACT.json`](../CONFIRMATORY_CONTRACT.json) (exploratory scoring rounds on the five established Perturb-seq screens), [`PROSPECTIVE_ORION_CONTRACT.json`](../PROSPECTIVE_ORION_CONTRACT.json) (pre-registered single-shot HEK293T holdout, $n=4{,}297$, tagged `v1.2.0-pre-orion`), and [`PROSPECTIVE_HCT116_CONTRACT.json`](../PROSPECTIVE_HCT116_CONTRACT.json) (pre-registered single-shot HCT116 holdout, $n=8{,}987$, 609 complex-partnered targets across 94 full-graph clusters, tagged `v1.3.0-pre-hct116`). Verify contract integrity before running reproductions:
+All evaluation protocols follow [`CONFIRMATORY_CONTRACT.json`](../CONFIRMATORY_CONTRACT.json) (exploratory scoring rounds on the five established Perturb-seq screens), [`PROSPECTIVE_ORION_CONTRACT.json`](../PROSPECTIVE_ORION_CONTRACT.json) (pre-registered single-shot HEK293T holdout, $n=4{,}297$, tagged `v1.2.0-pre-orion`), [`PROSPECTIVE_HCT116_CONTRACT.json`](../PROSPECTIVE_HCT116_CONTRACT.json) (pre-registered single-shot HCT116 holdout, $n=8{,}987$, 609 complex-partnered targets across 94 full-graph clusters, tagged `v1.3.0-pre-hct116`), and [`PROSPECTIVE_KOLF_CONTRACT.json`](../PROSPECTIVE_KOLF_CONTRACT.json) (pre-registered single-shot KOLF2.1J hiPSC holdout on $r_{\mathrm{sys}}^{\perp}$, $n=1{,}642$, `1,303` clusters, tagged `v1.7.0-pre-kolf`). Verify contract integrity before running reproductions:
 
 ```bash
 sha256sum -c CONFIRMATORY_CONTRACT.sha256
 sha256sum -c PROSPECTIVE_ORION_CONTRACT.sha256
 sha256sum -c PROSPECTIVE_HCT116_CONTRACT.sha256
+sha256sum -c PROSPECTIVE_KOLF_CONTRACT.sha256
 ```
 
 ---
@@ -86,8 +87,10 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
 6. **X-Atlas/Orion HEK293T and HCT116 (Huang et al., 2025, `doi:10.1101/2025.06.11.659105`; Verma et al., 2026):**
    - Preprocessed arrays (`meta.json`, `ctrl_means.npy`, `ctx_ids.npy`, `pert_ids.npy`, `delta_p.npy`) from HuggingFace `https://huggingface.co/datasets/arcinstitute/PIE_x_atlas_orion` (`preprocessed/`), SHA256 digests verified automatically by `scripts/run_orion_prospective.py` and `scripts/run_hct116_prospective.py`.
    - **Upstream PIE knockdown selection rule (`ArcInstitute/pie` `configs/process.yaml`, `knockdown.py`, ported from `cell-load 0.10.4`):** mean residual target expression `< 0.30` of non-targeting control, per-cell residual `< 0.50`, `>= 30` surviving cells, `>= 5.0` CPM. No further outcome filtering is applied by our runners.
-7. **Published Neural and Multi-Source Resources:**
-   - **Official `ArcInstitute/PIE` (`arc-pie`, Verma et al., 2026):** Pinned `PIE_replogle_nadig_essential@d4b7b6bb` and `PIE_sources@fb624a51` retrained from scratch on matched single-screen splits (zero cross-cell-line or Orion exposure; exact script `scripts/pie_retrain_4cl.sbatch` parameterized via `PIE_REPO` / `PIE_PIXI_BIN` using the upstream `ArcInstitute/pie` `pixi.toml`, split manifests `manifests/splits/pie_single_screen/`, and Hydra configs `docs/pie_run_configs/`) and compared against kernels trained on strictly identical 85% `train-only` rows via `scripts/eval_pie_matched.py --split-mode train_only`.
+7. **KOLF2.1J human hiPSC Perturb-seq atlas (Nourreddine et al., *Nature Biotechnology* 2026, `doi:10.1038/s41587-026-03199-w`):**
+   - `KOLF_Strong_Perturbations.h5ad` from Figshare+ (`https://doi.org/10.25452/figshare.plus.27261219.v1`, CC BY 4.0, verified MD5 `28bcfff0679e7c6c35bdd584f3626362`; `232,438` cells, `38,606` genes, `35,424` NTCs, `1,642` targets $\ge 30$ cells across 3 batches). Preprocessed and scored via `scripts/run_kolf_prospective.py` under pre-2024 GO-Plus/GAF (all 16 Slurm logs archived in `docs/kolf_run_logs/`).
+8. **Published Neural and Multi-Source Resources:**
+   - **Official `ArcInstitute/PIE` (`arc-pie`, Verma et al., 2026):** Pinned `PIE_replogle_nadig_essential@d4b7b6bb` and `PIE_sources@fb624a51` retrained from scratch on matched single-screen splits across 3 seeds (`42–44`, 2,000 steps) plus a 4,000-step convergence check (`seed=42`, `constant_steps=3200`) and supplemented with native `pie eval` runs of the official released `PIE_replogle_wdataset` and `PIE_replogle_xdataset` checkpoints (`scripts/eval_pie_comprehensive.py`, split manifests `manifests/splits/pie_single_screen/`, Hydra configs `docs/pie_run_configs/`).
    - **Official `Genentech/PRESAGE`:** Official 40 gene-embedding bundle on Zenodo (`https://zenodo.org/records/15587986`, repo `https://github.com/Genentech/PRESAGE` commit `2c7b231c`), validated directly via unmodified `train_presage.py` (`scripts/run_official_presage_parity.py`, parameterized via `PRESAGE_REPO` / `--work-dir`) and compared against kernels trained on the identical 85% `train-only` rows (623 K562 / 880 RPE1) via `scripts/eval_presage_parity_trainonly.py`.
    - **Closed-form Zo-1 single-screen arm & STRING v12:** Because `https://huggingface.co/zolabs/zo1` is gated (`gated: auto`, returning HTTP 401 anonymously), `scripts/run_zo1_single_screen.py` implements Equations (7)–(9) of Brilli & Georgila (arXiv:2612.04139v2) directly on public STRING v12 detailed links (`https://stringdb-downloads.org/download/protein.info.v12.0/9606.protein.info.v12.0.txt.gz` and `https://stringdb-downloads.org/download/protein.links.detailed.v12.0/9606.protein.links.detailed.v12.0.txt.gz`, SHA256 pinned in `INPUT_MANIFEST.sha256`), using strictly the `experimental` + `database` channels ($\ge 0.7$, top $m=32$).
    - **TxPert & STRING v11.5:** `https://github.com/valence-labs/TxPert` (commit `08d82eea`, `go_top_50.csv` and `data/graphs/string/v11.5.parquet`, SHA256 pinned in `INPUT_MANIFEST.sha256`).
@@ -96,15 +99,15 @@ Exact SHA256 digests of every input file and pinned upstream repository commits 
 
 ---
 
-## 3. Clean-Clone Table, Figure & Prediction Audit (Using Release `v1.6.0` Archives)
+## 3. Clean-Clone Table, Figure & Prediction Audit (Using Release `v1.7.0` Archives)
 
-Per-perturbation metric archives (`per_pert_metrics_v1.6.0.tar.gz`), full HCT116 float16 predictions (`orion_prospective_hct116_predictions.npz`, 515 MB), and full 8-screen float16 `OWL-RO`/`DM-OrthMKL` predictions with target and readout gene IDs (`owl_dmorth_predictions_v1.6.0.tar`, pre-June-2022 Replogle and pre-2024 Nadig/Orion) are published as GitHub Release assets alongside tag `v1.6.0` so any clean clone can independently verify every table, figure, standalone ~4-minute HCT116 endpoint/parallel-axis/per-complex audit (requiring no separate `per_pert` file), and prediction rescore without retraining GPU models:
+Per-perturbation metric archives (`per_pert_metrics_v1.7.0.tar.gz`), full KOLF2.1J float16 predictions (`kolf_prospective_hipsc_predictions.npz`, 50 MB), full HCT116 float16 predictions (`orion_prospective_hct116_predictions.npz`, 515 MB), and full 8-screen float16 `OWL-RO`/`DM-OrthMKL` predictions with target and readout gene IDs (`owl_dmorth_predictions_v1.7.0.tar`, pre-June-2022 Replogle and pre-2024 Nadig/Orion) are published as GitHub Release assets alongside tag `v1.7.0` so any clean clone can independently verify every table, figure, standalone ~4-minute HCT116 endpoint/parallel-axis/per-complex audit, and prediction rescore without retraining GPU models:
 
 ```bash
-# 1. Download and extract per-perturbation metric archives from GitHub Release v1.6.0
-curl -L -o per_pert_metrics_v1.6.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/per_pert_metrics_v1.6.0.tar.gz
-tar -xzf per_pert_metrics_v1.6.0.tar.gz -C results/confirmatory/
+# 1. Download and extract per-perturbation metric archives from GitHub Release v1.7.0
+curl -L -o per_pert_metrics_v1.7.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/per_pert_metrics_v1.7.0.tar.gz
+tar -xzf per_pert_metrics_v1.7.0.tar.gz -C results/confirmatory/
 
 # 2. Recompile all statistics, component-clustered intervals, LaTeX tables, and vector PDF figures
 uv run python scripts/compile_confirmatory_results.py
@@ -112,13 +115,15 @@ uv run python scripts/make_ismb_figures.py
 
 # 3. Standalone clean-clone HCT116 prediction, parallel-axis, and per-complex audit (515 MB; ~4 min)
 curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/orion_prospective_hct116_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/orion_prospective_hct116_predictions.npz
 uv run python scripts/run_endpoint_audit.py --hct116-only
 
-# 4. Full 8-screen float16 OWL-RO & DM-OrthMKL prediction archive with target/readout IDs
-curl -L -o owl_dmorth_predictions_v1.6.0.tar \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/owl_dmorth_predictions_v1.6.0.tar
-tar -xf owl_dmorth_predictions_v1.6.0.tar -C results/confirmatory/
+# 4. Pre-registered KOLF2.1J hiPSC float16 predictions (50 MB) & 8-screen exploratory OWL-RO / DM-OrthMKL archive
+curl -L -o results/confirmatory/kolf_prospective_hipsc_predictions.npz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/kolf_prospective_hipsc_predictions.npz
+curl -L -o owl_dmorth_predictions_v1.7.0.tar \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/owl_dmorth_predictions_v1.7.0.tar
+tar -xf owl_dmorth_predictions_v1.7.0.tar -C results/confirmatory/
 ```
 
 Remaining legacy raw prediction arrays (~1.4 GB) will be archived on Zenodo prior to camera-ready release.

@@ -1,0 +1,11 @@
+# KOLF2.1J Pre-Registered Confirmatory Execution Logs
+
+This directory archives every Orix Slurm stdout and stderr log produced for the pre-registered single-shot confirmatory evaluation of `OWL-RO`, `DM-OrthMKL`, `Tier-MKL+OWL-Orth`, and $r_{\mathrm{sys}}^{\perp}$ on the untouched human hiPSC Perturb-seq atlas (`KOLF_Strong_Perturbations.h5ad`, Nourreddine, Doctor, Mali et al., *Nature Biotechnology* 2026, DOI `10.1038/s41587-026-03199-w`, Figshare+ DOI `10.25452/figshare.plus.27261219.v1`, CC BY 4.0, MD5 `28bcfff0679e7c6c35bdd584f3626362`).
+
+## Provenance timeline
+
+1. **`v1.7.0-pre-kolf` (commit `70414fe`):** Froze `PROSPECTIVE_KOLF_CONTRACT.json`, `PROSPECTIVE_KOLF_CONTRACT.md`, `PROSPECTIVE_KOLF_CONTRACT.sha256`, and `scripts/run_kolf_prospective.py` and pushed tag `v1.7.0-pre-kolf` to GitHub **before downloading `KOLF_Strong_Perturbations.h5ad`**.
+2. **`kolf_prep_464741.{out,err}` (stopped before reading expression data):** Verified exact MD5 `28bcfff0679e7c6c35bdd584f3626362` and raised `ValueError` because `layers/counts` in the published H5AD is stored in CSC (`csc_matrix`, `len(indptr)=38607`) rather than CSR format. Zero expression outcomes were computed or written.
+3. **Commit `3f60f6a` (execution-only layout support):** Added CSC column-streaming support to `preprocess_kolf_h5ad` in `scripts/run_kolf_prospective.py` with a unit test (`test_kolf_end_to_end_synthetic`) verifying bit-equivalence (`atol=1e-12`) against the CSR path. `PROSPECTIVE_KOLF_CONTRACT.{json,md,sha256}` and all modeling, splitting, and statistical contrast definitions remained byte-identical.
+4. **`kolf_prep_464753.{out,err}`:** Re-verified exact MD5 `28bcfff0679e7c6c35bdd584f3626362`, streamed `232,438` cells $\times$ `38,606` genes (`35,424` NTC controls, `1,642` single-gene targets $\ge 30$ cells, `3` batches), and wrote `kolf_pseudobulk_top1000.npz` in `96.3s`.
+5. **`kolf_f0_464754`–`kolf_f4_464754` and `kolf_merge_464755`:** Single-shot 5-fold CV execution and final merge writing `results/confirmatory/kolf_prospective_hipsc.{json,_per_pert.npz,_predictions.npz}`. All five pre-registered primary contrasts (`K1`–`K5`) passed at $p_{\mathrm{Holm}} = 0.0005$ (and held under off-target-masked $r_{\mathrm{sys}}^{\perp}$).

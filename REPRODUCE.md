@@ -1,4 +1,4 @@
-# Quick Reproduction Cheat-Sheet (v1.6.0)
+# Quick Reproduction Cheat-Sheet (v1.7.0)
 
 For complete data download links, environment variable configuration (`CKG_DATA_ROOT`, `CKG_EXTERNAL_DIR`, `CKG_RESULTS_DIR`, `CKG_PAPER_DIR`), and directory layout, see [docs/data_and_reproduction.md](docs/data_and_reproduction.md).
 
@@ -10,27 +10,32 @@ uv run --extra dev pytest -v
 sha256sum -c CONFIRMATORY_CONTRACT.sha256
 sha256sum -c PROSPECTIVE_ORION_CONTRACT.sha256
 sha256sum -c PROSPECTIVE_HCT116_CONTRACT.sha256
+sha256sum -c PROSPECTIVE_KOLF_CONTRACT.sha256
 ```
 
-## 2. Fast Clean-Clone Table, Figure & HCT116 Prediction Audit (Release Archive)
+## 2. Fast Clean-Clone Table, Figure & Prediction Audits (Release Archive)
 
 ```bash
-# 1. Per-perturbation metric archives across all 8 screens (pre-June-2022 Replogle, pre-2024 Nadig/Orion) + 85% train-only PIE & PRESAGE + STRING v12 / Zo-1 + R7 audits
-curl -L -o per_pert_metrics_v1.6.0.tar.gz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/per_pert_metrics_v1.6.0.tar.gz
-tar -xzf per_pert_metrics_v1.6.0.tar.gz -C results/confirmatory/
+# 1. Per-perturbation metric archives across all 9 screens (including pre-registered KOLF2.1J) + comprehensive PIE & PRESAGE + STRING v12 / Zo-1 + R7 audits
+curl -L -o per_pert_metrics_v1.7.0.tar.gz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/per_pert_metrics_v1.7.0.tar.gz
+tar -xzf per_pert_metrics_v1.7.0.tar.gz -C results/confirmatory/
 uv run python scripts/compile_confirmatory_results.py
 uv run python scripts/make_ismb_figures.py
 
-# 2. Standalone clean-clone HCT116 endpoint, parallel-axis, and per-complex audit (515 MB; ~4 min, no extra per-pert archive required)
+# 2. Pre-registered KOLF2.1J hiPSC full float16 predictions (50 MB; CC BY 4.0)
+curl -L -o results/confirmatory/kolf_prospective_hipsc_predictions.npz \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/kolf_prospective_hipsc_predictions.npz
+
+# 3. Standalone clean-clone HCT116 endpoint, parallel-axis, and per-complex audit (515 MB; ~4 min, no extra per-pert archive required)
 curl -L -o results/confirmatory/orion_prospective_hct116_predictions.npz \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/orion_prospective_hct116_predictions.npz
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/orion_prospective_hct116_predictions.npz
 uv run python scripts/run_endpoint_audit.py --hct116-only
 
-# 3. Full float16 OWL-RO & DM-OrthMKL predictions across all 8 screens with target & readout gene IDs (pre-June-2022 Replogle, pre-2024 Nadig/Orion)
-curl -L -o owl_dmorth_predictions_v1.6.0.tar \
-  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.6.0/owl_dmorth_predictions_v1.6.0.tar
-tar -xf owl_dmorth_predictions_v1.6.0.tar -C results/confirmatory/
+# 4. Full float16 OWL-RO & DM-OrthMKL predictions across all 8 exploratory screens with target & readout gene IDs
+curl -L -o owl_dmorth_predictions_v1.7.0.tar \
+  https://github.com/bio-ontology-research-group/ckg-perturb/releases/download/v1.7.0/owl_dmorth_predictions_v1.7.0.tar
+tar -xf owl_dmorth_predictions_v1.7.0.tar -C results/confirmatory/
 ```
 
 ## 3. Ontology & Biological Sanity Checks
@@ -53,6 +58,7 @@ uv run python scripts/run_fusion_controls.py --orion-dir "$CKG_DATA_ROOT/orion/p
 uv run python scripts/run_presage_reweight_controls.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/run_orion_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
 uv run python scripts/run_hct116_prospective.py --orion-dir "$CKG_DATA_ROOT/orion/preprocessed"
+uv run python scripts/run_kolf_prospective.py --h5ad "$CKG_DATA_ROOT/kolf/KOLF_Strong_Perturbations.h5ad"
 
 # Unified IDF core models, OWL-RO / DM-OrthMKL + controls (Rand 5-blk, Eq-norm, p=0),
 # plain STRING v12 KRR + reimplemented Zo-1 single-screen arm, on-target/OOD audits, 20-seed Rand 5-blk + asserted go-basic:
@@ -90,6 +96,8 @@ uv run python scripts/eval_presage_parity_trainonly.py
 # followed by exact 85% train-only and train+val kernel evaluation:
 uv run python scripts/eval_pie_matched.py --split-mode train_only
 uv run python scripts/eval_pie_matched.py --split-mode train_plus_val
+# Comprehensive 3-seed (42-44), 4,000-step convergence, and official released PIE_replogle_wdataset / PIE_replogle_xdataset audit:
+uv run python scripts/eval_pie_comprehensive.py
 ```
 
 ## 6. Local Pseudobulk Neural Plug-in Sensitivity Tests (GPU Recommended)
