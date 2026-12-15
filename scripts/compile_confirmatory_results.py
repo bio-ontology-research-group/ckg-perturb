@@ -2031,7 +2031,10 @@ def main():
         xds_all = pie_comp_data.get("official_xdataset_test_unseen", {})
         xov_all = pie_comp_data.get("official_xdataset_single_screen_overlap", {})
         s3_means, s3_sds, d4k_vs_s42, dtier_vs_ens, dtier_vs_4klast, s4klast_vals = [], [], [], [], [], []
+        dowl_vs_ens, powl_vs_ens, dowl_vs_4klast, powl_vs_4klast = [], [], [], []
         wds_raw_vals, xds_raw_vals, wds_xctx_tier_vals, wds_xctx_owl_vals = [], [], [], []
+        pie_npz_path = CONF_DIR / "pie_comprehensive_comparison_per_pert.npz"
+        pie_npz = np.load(pie_npz_path, allow_pickle=True) if pie_npz_path.exists() else None
         for c in ("k562", "rpe1", "hepg2", "jurkat"):
             if c in ss_all:
                 s3 = ss_all[c].get("seed3_mean_sd", {}).get("PIE_3seed_selfDO", {})
@@ -2074,6 +2077,20 @@ def main():
                             dtier_vs_ens.append(cr_s["delta"])
                         if calias == "tier_vs_4k_last":
                             dtier_vs_4klast.append(cr_s["delta"])
+                        if calias == "owlro_vs_ens":
+                            dowl_vs_ens.append(cr_s["delta"])
+                            powl_vs_ens.append(cr_s["p_raw"])
+                if pie_npz is not None and f"ss_{c}__owl_ro_5blk_mse_selfDO__r_sys_orth" in pie_npz.files and f"ss_{c}__PIE_4k_last_selfDO__r_sys_orth" in pie_npz.files:
+                    _cl = pie_npz[f"ss_{c}__comp_ids"]
+                    _va = pie_npz[f"ss_{c}__owl_ro_5blk_mse_selfDO__r_sys_orth"]
+                    _vb = pie_npz[f"ss_{c}__PIE_4k_last_selfDO__r_sys_orth"]
+                    _rb = paired_gene_bootstrap(_va, _vb, _cl, n_boot=5000, seed=20261215)
+                    _pv = paired_gene_signflip_p(_va, _vb, _cl, n_perm=10000, seed=20261215)
+                    add_macro("ckgpiec", f"ss.{c}.owlro_vs_4k_last.d", fmt_signed(_rb["delta"]))
+                    add_macro("ckgpiec", f"ss.{c}.owlro_vs_4k_last.ci", fmt_ci(_rb["ci_lo"], _rb["ci_hi"]))
+                    add_macro("ckgpiec", f"ss.{c}.owlro_vs_4k_last.p", fmt_p_exact_tex(_pv))
+                    dowl_vs_4klast.append(_rb["delta"])
+                    powl_vs_4klast.append(_pv)
             if c in wds_all:
                 add_macro("ckgpiec", f"wds.{c}.n_test", f"{int(wds_all[c]['n_test'])}")
                 for mk_w, alias in (
@@ -2147,6 +2164,14 @@ def main():
         if dtier_vs_4klast:
             add_macro("ckgpiec", "ss.tier_vs_4klast.min", fmt_signed(min(dtier_vs_4klast)))
             add_macro("ckgpiec", "ss.tier_vs_4klast.max", fmt_signed(max(dtier_vs_4klast)))
+        if dowl_vs_ens:
+            add_macro("ckgpiec", "ss.owl_vs_ens.min", fmt_signed(min(dowl_vs_ens)))
+            add_macro("ckgpiec", "ss.owl_vs_ens.max", fmt_signed(max(dowl_vs_ens)))
+            add_macro("ckgpiec", "ss.owl_vs_ens.pmax", f"{max(powl_vs_ens):.3f}")
+        if dowl_vs_4klast:
+            add_macro("ckgpiec", "ss.owl_vs_4klast.min", fmt_signed(min(dowl_vs_4klast)))
+            add_macro("ckgpiec", "ss.owl_vs_4klast.max", fmt_signed(max(dowl_vs_4klast)))
+            add_macro("ckgpiec", "ss.owl_vs_4klast.pmax", f"{max(powl_vs_4klast):.4f}")
         if s4klast_vals:
             add_macro("ckgpiec", "ss.4klast.min", f"{min(s4klast_vals):.3f}")
             add_macro("ckgpiec", "ss.4klast.max", f"{max(s4klast_vals):.3f}")
@@ -2455,6 +2480,8 @@ def main():
         ("\\quad $<$2 cpx mates", "O_OWLOrth_vs_F40_noCPX"),
         ("Tier+CpxIDF vs Tier", "O_TierMKLCpxIDF_vs_TierMKL"),
         ("Tier+Cpx2 vs Tier (MSE)", "O_TierMKL_CpxOWLMSE_vs_TierMKL"),
+        ("Tier+Cpx2 vs +CpxIDF", "O_TierMKL_CpxOWLMSE_vs_TierMKLCpxIDF"),
+        ("Tier+Cpx2 ($p{=}0$) vs MSE", "O_TierMKL_OWLOrthP0_vs_MSE"),
         ("Tier+Cpx2-O vs Tier", "O_TierMKL_OWLOrth_vs_TierMKL"),
         ("Tier+Cpx2-O vs +Cpx2", "O_TierMKL_OWLOrth_vs_TierMKLCpxOWLMSE"),
         ("Tier+Cpx2-O vs +CpxIDF", "O_TierMKL_OWLOrth_vs_TierMKLCpxIDF"),
